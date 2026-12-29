@@ -1,0 +1,3 @@
+- Added interactive, server-synced Markdown checkboxes (- [ ] / - [x]) with instant optimistic toggle, strikethrough, and theme-colored checkmarks
+- Serialized checkbox sync prevents race conditions on rapid taps and preserves attachments on Memos 26.x PATCH updates
+- Improved editor checklist button to always start on a clean new line and expanded To-do filter support

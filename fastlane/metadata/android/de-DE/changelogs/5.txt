@@ -1,0 +1,3 @@
+- Interaktive, direkt mit dem Server synchronisierte Markdown-Checkboxen (- [ ] / - [x]) mit sofortigem Umschalten, Durchstreichen und Theme-Haken
+- Serialisierter Sync verhindert Race Conditions bei schnellem Abhaken und bewahrt Anhänge bei Memos 26.x PATCH-Updates
+- Checkbox-Button im Editor startet jetzt sauber auf einer neuen Zeile; To-do-Filter erweitert
