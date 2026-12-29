@@ -6,7 +6,7 @@
 import { hasExternalLink } from './linkParser';
 
 const LINK_REGEX = /(https?:\/\/[^\s]+|\[.*?\]\(.*?\))/;
-const TODO_REGEX = /- \[[ xX]\]/;
+const TODO_REGEX = /^[ \t]*[-*+]\s+\[[ xX]\]/m;
 const CODE_REGEX = /(```[\s\S]*?```|`[^`]+`)/;
 const TAG_REGEX = /#([\w\u00C0-\u017F]+)/g;
 

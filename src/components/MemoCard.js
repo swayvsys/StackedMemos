@@ -50,6 +50,11 @@ import {
 } from '../utils/linkParser';
 import LinkPreviewCard from './LinkPreviewCard';
 import InlineVideoPlayer from './InlineVideoPlayer';
+import {
+  getCodeFenceMask,
+  parseCheckboxLine,
+  toggleCheckboxAtLine,
+} from '../utils/checklistHelper';
 import { useTheme } from '../theme/ThemeContext';
 import { useI18n } from '../i18n/I18nContext';
 
@@ -82,6 +87,9 @@ export default function MemoCard({
   const [failedImages, setFailedImages] = useState({});
   const { width: windowWidth } = useWindowDimensions();
   const [measuredGalleryWidth, setMeasuredGalleryWidth] = useState(0);
+  const [optimisticContent, setOptimisticContent] = useState(null);
+  const latestDesiredContentRef = useRef(null);
+  const isFlushingCheckboxRef = useRef(false);
   const fallbackAttemptedRef = useRef({});
   const galleryWidth =
     measuredGalleryWidth > 60
@@ -131,11 +139,15 @@ export default function MemoCard({
   cleanToken = cleanToken.replace(/^["']|["']$/g, '').trim();
 
   const relativeTime = formatRelativeTime(memo.createTime || memo.timestamp, language);
+  const rawMemoContent =
+    typeof memo.content === 'string' ? memo.content : String(memo.content || '');
+  const effectiveContent =
+    optimisticContent !== null ? optimisticContent : rawMemoContent;
 
   const handleCopy = async () => {
     setShowMenu(false);
     try {
-      await Clipboard.setStringAsync(memo.content || '');
+      await Clipboard.setStringAsync(effectiveContent);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
@@ -159,10 +171,42 @@ export default function MemoCard({
       return;
     }
     setShowMenu(false);
-    setEditContent(
-      typeof memo.content === 'string' ? memo.content : String(memo.content || '')
-    );
+    setEditContent(effectiveContent);
     setIsEditing(true);
+  };
+
+  const handleToggleCheckbox = async (lineIdx) => {
+    if (memo.isPendingSync || !onUpdate) return;
+    const baseContent =
+      latestDesiredContentRef.current !== null
+        ? latestDesiredContentRef.current
+        : effectiveContent;
+    const nextContent = toggleCheckboxAtLine(baseContent, lineIdx);
+    if (nextContent === baseContent) return;
+
+    setOptimisticContent(nextContent);
+    latestDesiredContentRef.current = nextContent;
+
+    if (isFlushingCheckboxRef.current) return;
+
+    isFlushingCheckboxRef.current = true;
+    try {
+      while (latestDesiredContentRef.current !== null) {
+        const targetContent = latestDesiredContentRef.current;
+        latestDesiredContentRef.current = null;
+        const ok = await onUpdate(memo, targetContent);
+        if (!ok) {
+          setOptimisticContent(null);
+          latestDesiredContentRef.current = null;
+          break;
+        }
+      }
+    } finally {
+      isFlushingCheckboxRef.current = false;
+      if (latestDesiredContentRef.current === null) {
+        setOptimisticContent(null);
+      }
+    }
   };
 
   const handleSaveEdit = async () => {
@@ -304,14 +348,114 @@ export default function MemoCard({
     await openUrlNow(safeUrl);
   };
 
-  // Content formatting: clickable links (URLs, domains, Markdown, mailto, tel), #tags, and preview cards
+  // Content formatting: interactive synced checkboxes, clickable links, #tags, and preview cards
   const renderContent = (text) => {
     if (!text) return null;
     const safeText = typeof text === 'string' ? text : String(text || '');
     const lines = safeText.split('\n');
+    const codeFenceMask = getCodeFenceMask(lines);
     const standaloneUrls = new Set();
 
+    const renderLineTokens = (tokens) =>
+      tokens.map((token, tIdx) => {
+        if (token.type === 'tag') {
+          return (
+            <Text
+              key={`t-${tIdx}`}
+              onPress={onTagPress ? () => onTagPress(token.tag) : undefined}
+              style={{ color: colors.tag, fontWeight: '500' }}
+            >
+              {token.displayText}
+            </Text>
+          );
+        }
+        if (token.type === 'link') {
+          return (
+            <Text
+              key={`t-${tIdx}`}
+              onPress={() => handleOpenLink(token.url)}
+              accessibilityRole="link"
+              style={{ color: colors.link, textDecorationLine: 'underline' }}
+            >
+              {token.displayText}
+            </Text>
+          );
+        }
+        return token.value;
+      });
+
     const renderedLines = lines.map((line, lIdx) => {
+      const checkbox = !codeFenceMask[lIdx] ? parseCheckboxLine(line) : null;
+      if (checkbox) {
+        const labelTokens = parseMemoLineTokens(checkbox.label);
+        const hasInteractiveToken = labelTokens.some(
+          (tok) => tok.type === 'link' || tok.type === 'tag'
+        );
+        const canToggle = Boolean(onUpdate && !memo.isPendingSync);
+        return (
+          <View
+            key={`l-${lIdx}`}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              paddingLeft: checkbox.indentLevel * 18,
+              marginBottom: 4,
+            }}
+          >
+            <TouchableOpacity
+              onPress={() => handleToggleCheckbox(lIdx)}
+              disabled={!canToggle}
+              activeOpacity={0.7}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              accessibilityRole="checkbox"
+              accessibilityState={{
+                checked: checkbox.checked,
+                disabled: !canToggle,
+              }}
+              accessibilityLabel={checkbox.label || 'Checkbox'}
+              style={{
+                width: 20,
+                height: 20,
+                borderRadius: isTerminal ? 4 : 6,
+                marginTop: 2,
+                marginRight: 10,
+                borderWidth: checkbox.checked ? 0 : 1.5,
+                borderColor: checkbox.checked
+                  ? colors.primary
+                  : colors.subtleForeground,
+                backgroundColor: checkbox.checked ? colors.primary : 'transparent',
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: canToggle ? 1 : 0.6,
+              }}
+            >
+              {checkbox.checked && (
+                <Check size={13} color={colors.primaryForeground} strokeWidth={3} />
+              )}
+            </TouchableOpacity>
+            <Text
+              onPress={
+                canToggle && !hasInteractiveToken
+                  ? () => handleToggleCheckbox(lIdx)
+                  : undefined
+              }
+              style={{
+                flex: 1,
+                color: checkbox.checked
+                  ? colors.mutedForeground
+                  : colors.foreground,
+                textDecorationLine: checkbox.checked ? 'line-through' : 'none',
+                fontFamily: monoFont,
+                fontSize: isTerminal ? 14.5 : 16,
+                lineHeight: isTerminal ? 22 : 24,
+              }}
+            >
+              {checkbox.label ? renderLineTokens(labelTokens) : ' '}
+            </Text>
+          </View>
+        );
+      }
+
       const tokens = parseMemoLineTokens(line);
       const renderedLine = (
         <Text
@@ -325,32 +469,7 @@ export default function MemoCard({
             marginBottom: 2,
           }}
         >
-          {tokens.map((token, tIdx) => {
-            if (token.type === 'tag') {
-              return (
-                <Text
-                  key={`t-${tIdx}`}
-                  onPress={onTagPress ? () => onTagPress(token.tag) : undefined}
-                  style={{ color: colors.tag, fontWeight: '500' }}
-                >
-                  {token.displayText}
-                </Text>
-              );
-            }
-            if (token.type === 'link') {
-              return (
-                <Text
-                  key={`t-${tIdx}`}
-                  onPress={() => handleOpenLink(token.url)}
-                  accessibilityRole="link"
-                  style={{ color: colors.link, textDecorationLine: 'underline' }}
-                >
-                  {token.displayText}
-                </Text>
-              );
-            }
-            return token.value;
-          })}
+          {renderLineTokens(tokens)}
         </Text>
       );
 
@@ -1013,7 +1132,7 @@ export default function MemoCard({
             }}
           />
         ) : (
-          renderContent(memo.content)
+          renderContent(effectiveContent)
         )}
       </View>
 

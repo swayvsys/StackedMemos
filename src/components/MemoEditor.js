@@ -554,6 +554,29 @@ export default function MemoEditor({
     }, 50);
   };
 
+  const insertChecklistLine = () => {
+    setContent((prev) => {
+      if (!prev) return '- [ ] ';
+      if (
+        cursorSelection &&
+        typeof cursorSelection.start === 'number' &&
+        typeof cursorSelection.end === 'number'
+      ) {
+        const start = Math.min(cursorSelection.start, cursorSelection.end);
+        const end = Math.max(cursorSelection.start, cursorSelection.end);
+        const before = prev.slice(0, start);
+        const after = prev.slice(end);
+        const needsNewlineBefore = before.length > 0 && !before.endsWith('\n');
+        return `${before}${needsNewlineBefore ? '\n' : ''}- [ ] ${after}`;
+      }
+      const needsNewline = !prev.endsWith('\n');
+      return `${prev}${needsNewline ? '\n' : ''}- [ ] `;
+    });
+    setTimeout(() => {
+      inputRef.current?.focus();
+    }, 50);
+  };
+
   const toggleVisibilityMenu = () => {
     setShowVisibilityMenu((prev) => !prev);
   };
@@ -832,7 +855,7 @@ export default function MemoEditor({
 
         {/* Stift / Checkbox (Format / Task) */}
         <TouchableOpacity
-          onPress={() => insertSnippet('- [ ] ')}
+          onPress={insertChecklistLine}
           disabled={disabled}
           hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
           activeOpacity={0.7}

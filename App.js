@@ -1011,6 +1011,10 @@ function AppContent() {
                 updated?.resources && updated.resources.length > 0
                   ? updated.resources
                   : m.resources,
+              attachments:
+                updated?.attachments && updated.attachments.length > 0
+                  ? updated.attachments
+                  : m.attachments,
             };
           })
         );

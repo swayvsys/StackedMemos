@@ -98,6 +98,12 @@ async function runTests() {
     getWireGuardEnabled,
     getWireGuardTunnelName,
   } = await loadModule('../src/services/storage.js');
+  const {
+    getCodeFenceMask,
+    parseCheckboxLine,
+    toggleCheckboxAtLine,
+  } = await loadModule('../src/utils/checklistHelper.js');
+  const { hasTodoContent } = await loadModule('../src/utils/memoFilters.js');
 
   const cases = [];
   const test = (name, fn) => cases.push({ name, fn });
@@ -890,6 +896,91 @@ async function runTests() {
       !/height:\s*['"]100%['"]/.test(source),
       'InlineVideoPlayer must use explicit pixel heights instead of height: "100%"'
     );
+  });
+
+  test('parseCheckboxLine parses valid task items and ignores plain/bullet lines', () => {
+    assert.deepEqual(parseCheckboxLine('- [ ] '), {
+      indent: '',
+      indentLevel: 0,
+      marker: '-',
+      checked: false,
+      label: '',
+    });
+    assert.deepEqual(parseCheckboxLine('- [ ] Task'), {
+      indent: '',
+      indentLevel: 0,
+      marker: '-',
+      checked: false,
+      label: 'Task',
+    });
+    assert.deepEqual(parseCheckboxLine('- [x] Done'), {
+      indent: '',
+      indentLevel: 0,
+      marker: '-',
+      checked: true,
+      label: 'Done',
+    });
+    assert.deepEqual(parseCheckboxLine('- [X] Done'), {
+      indent: '',
+      indentLevel: 0,
+      marker: '-',
+      checked: true,
+      label: 'Done',
+    });
+    assert.deepEqual(parseCheckboxLine('* [ ] Bullet'), {
+      indent: '',
+      indentLevel: 0,
+      marker: '*',
+      checked: false,
+      label: 'Bullet',
+    });
+    assert.deepEqual(parseCheckboxLine('  - [ ] Subtask'), {
+      indent: '  ',
+      indentLevel: 1,
+      marker: '-',
+      checked: false,
+      label: 'Subtask',
+    });
+    assert.equal(parseCheckboxLine('Plain text'), null);
+    assert.equal(parseCheckboxLine('- regular bullet'), null);
+  });
+
+  test('toggleCheckboxAtLine toggles exact line, preserves formatting, and skips code fences', () => {
+    const sample = [
+      '- [ ] First',
+      '  * [x] Second',
+      '- [ ]',
+      '```md',
+      '- [ ] Inside code',
+      '```',
+      '- [ ] After code',
+    ].join('\n');
+
+    const mask = getCodeFenceMask(sample.split('\n'));
+    assert.deepEqual(mask, [false, false, false, true, true, true, false]);
+
+    const t1 = toggleCheckboxAtLine(sample, 0);
+    assert.equal(t1.split('\n')[0], '- [x] First');
+    assert.equal(t1.split('\n')[1], '  * [x] Second');
+
+    const t2 = toggleCheckboxAtLine(t1, 1);
+    assert.equal(t2.split('\n')[1], '  * [ ] Second');
+
+    const t3 = toggleCheckboxAtLine(t2, 2);
+    assert.equal(t3.split('\n')[2], '- [x]');
+
+    // Inside fenced code block must remain untouched
+    assert.equal(toggleCheckboxAtLine(sample, 4), sample);
+    // Out of bounds must remain untouched
+    assert.equal(toggleCheckboxAtLine(sample, 99), sample);
+  });
+
+  test('hasTodoContent matches dash, asterisk, plus, and indented checkboxes', () => {
+    assert.equal(hasTodoContent('- [ ] Buy milk'), true);
+    assert.equal(hasTodoContent('* [x] Done task'), true);
+    assert.equal(hasTodoContent('  + [X] Nested'), true);
+    assert.equal(hasTodoContent('Just plain text'), false);
+    assert.equal(hasTodoContent('- regular bullet'), false);
   });
 
   let passed = 0;
