@@ -16,9 +16,9 @@ permissions:
 
 jobs:
   build-android:
-    name: Build & Sign Release APK (arm64-v8a)
+    name: Build & Sign ABI-Split Release APKs
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -83,7 +83,7 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
           echo "path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
 
-      - name: Build signed release APK (arm64-v8a + R8)
+      - name: Build signed ABI-split release APKs (arm64-v8a, armeabi-v7a, x86_64 + R8)
         working-directory: android
         env:
           RELEASE_STORE_FILE: ${{ steps.keystore.outputs.path }}
@@ -92,12 +92,14 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleRelease --no-daemon
 
-      - name: Verify APK signature is NOT Android Debug
+      - name: Verify signatures of all split APKs (must NOT be Android Debug)
         shell: bash
         run: |
-          APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
-          if [[ ! -f "$APK_PATH" ]]; then
-            echo "::error::Expected APK not found at ${APK_PATH}"
+          shopt -s nullglob
+          APKS=(android/app/build/outputs/apk/release/app-*-release.apk)
+          if (( ${#APKS[@]} < 3 )); then
+            echo "::error::Expected at least 3 ABI-split APKs, found ${#APKS[@]}:"
+            ls -la android/app/build/outputs/apk/release/ || true
             exit 1
           fi
           APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
@@ -105,21 +107,29 @@ jobs:
             echo "::error::apksigner not found in ${ANDROID_HOME}/build-tools"
             exit 1
           fi
-          CERT_INFO="$("$APKSIGNER" verify --print-certs "$APK_PATH")"
-          echo "$CERT_INFO"
-          if echo "$CERT_INFO" | grep -qi "CN=Android Debug"; then
-            echo "::error::APK was signed with the Android Debug certificate instead of the release keystore!"
-            exit 1
-          fi
+          for apk in "${APKS[@]}"; do
+            echo "=== Verifying ${apk} ==="
+            CERT_INFO="$("$APKSIGNER" verify --print-certs "$apk")"
+            echo "$CERT_INFO"
+            if echo "$CERT_INFO" | grep -qi "CN=Android Debug"; then
+              echo "::error::${apk} was signed with the Android Debug certificate instead of the release keystore!"
+              exit 1
+            fi
+          done
 
-      - name: Package APK and SHA256SUMS.txt
+      - name: Package split APKs and SHA256SUMS.txt
         shell: bash
         run: |
+          shopt -s nullglob
           mkdir -p dist
           VERSION="${{ steps.version.outputs.version }}"
-          OUT_APK="dist/StackedMemos-${VERSION}-arm64-v8a.apk"
-          cp "android/app/build/outputs/apk/release/app-release.apk" "$OUT_APK"
-          (cd dist && sha256sum "$(basename "$OUT_APK")" > SHA256SUMS.txt)
+          for apk in android/app/build/outputs/apk/release/app-*-release.apk; do
+            base="$(basename "$apk")"
+            abi="${base#app-}"
+            abi="${abi%-release.apk}"
+            cp "$apk" "dist/StackedMemos-${VERSION}-${abi}.apk"
+          done
+          (cd dist && sha256sum StackedMemos-*.apk > SHA256SUMS.txt)
           echo "=== Release artifacts ==="
           ls -lh dist/
           cat dist/SHA256SUMS.txt

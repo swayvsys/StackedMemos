@@ -1,0 +1,4 @@
+- Multi-image gallery grid (2, 3 & 4+ layouts) with swipe/arrow lightbox viewer and counter
+- Larger square thumbnail previews when composing multi-image memos + instant local preview after posting
+- Separate signed ABI-split APKs for arm64-v8a, armeabi-v7a, and x86_64
+- Added Proxmox / Homelab and Red Team / SecOps screenshots

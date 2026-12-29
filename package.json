@@ -1,6 +1,6 @@
 {
   "name": "stacked-memos",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Homelab-first open-source mobile client for self-hosted Memos servers",
   "license": "MIT",
   "repository": {

@@ -462,6 +462,39 @@ export default function MemoEditor({
         ...(normalized || {}),
       };
 
+      // Enrich returned memo with local attachment metadata when the server omits it on POST
+      // so multi-image previews render immediately in the feed without waiting for a reload.
+      if (uploadedResourceIds.length > 0 && attachments.length > 0) {
+        const existingAtts = Array.isArray(memoToInsert.attachments)
+          ? memoToInsert.attachments
+          : Array.isArray(memoToInsert.resources)
+          ? memoToInsert.resources
+          : [];
+        const hasFullMeta =
+          existingAtts.length >= uploadedResourceIds.length &&
+          existingAtts.every((item) => item && (item.filename || item.name) && (item.type || item.mimeType));
+        if (!hasFullMeta) {
+          const enriched = uploadedResourceIds.map((uploadedId, idx) => {
+            const localAtt = attachments[idx] || {};
+            const serverItem = existingAtts[idx] || {};
+            return {
+              ...serverItem,
+              name: serverItem.name || (typeof uploadedId === 'string' ? uploadedId : String(uploadedId)),
+              id: serverItem.id || uploadedId,
+              filename: serverItem.filename || localAtt.name || `attachment_${idx + 1}`,
+              type: serverItem.type || serverItem.mimeType || localAtt.mimeType || 'application/octet-stream',
+              size: serverItem.size || localAtt.size || 0,
+              uri: serverItem.uri || localAtt.uri || '',
+            };
+          });
+          if (apiPrefix === '/api') {
+            memoToInsert.attachments = enriched;
+          } else {
+            memoToInsert.resources = enriched;
+          }
+        }
+      }
+
       if (typeof setMemos === 'function') {
         setMemos((prev) => {
           const withoutDuplicate = prev.filter(
@@ -633,82 +666,148 @@ export default function MemoEditor({
         }}
       />
 
-      {/* 1.1 Anhänge-Chips (Horizontal ScrollView) */}
-      {attachments.length > 0 && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ marginTop: 8, marginBottom: 4 }}
-          contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
-        >
-          {attachments.map((att, idx) => {
-            const isImage =
-              (att.mimeType || '').startsWith('image/') ||
-              /\.(jpe?g|png|gif|webp|bmp|svg)$/i.test(att.name || '');
-            const formattedSize = formatFileSize(att.size);
-            return (
-              <View
-                key={att.uri || `att-${idx}`}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  backgroundColor: colors.background,
-                  borderColor: colors.border,
-                  borderWidth: 1,
-                  borderRadius: 10,
-                  paddingVertical: 5,
-                  paddingHorizontal: 9,
-                  gap: 6,
-                  maxWidth: 220,
-                }}
-              >
-                {isImage && att.uri ? (
-                  <ExpoImage
-                    source={{ uri: att.uri }}
-                    style={{ width: 26, height: 26, borderRadius: 6 }}
-                    contentFit="cover"
-                  />
-                ) : isImage ? (
-                  <ImageIcon size={14} color={colors.link} />
-                ) : (
-                  <FileText size={14} color={colors.mutedForeground} />
-                )}
-                <View style={{ flexShrink: 1 }}>
+      {/* 1.1 Image Thumbnail Strip & Other Attachment Chips */}
+      {attachments.length > 0 && (() => {
+        const isImgAtt = (att) =>
+          (att.mimeType || '').startsWith('image/') ||
+          /\.(jpe?g|png|gif|webp|bmp|svg|heic|heif)$/i.test(att.name || '');
+        const imageAttachments = attachments.filter(isImgAtt);
+        const otherAttachments = attachments.filter((att) => !isImgAtt(att));
+
+        return (
+          <View style={{ marginTop: 8, marginBottom: 4, gap: 8 }}>
+            {imageAttachments.length > 0 && (
+              <View>
+                {imageAttachments.length > 1 && (
                   <Text
                     style={{
-                      color: colors.foreground,
-                      fontSize: 12,
-                      fontWeight: '500',
+                      color: colors.mutedForeground,
+                      fontSize: 11,
+                      fontWeight: '600',
+                      marginBottom: 6,
                     }}
-                    numberOfLines={1}
-                    ellipsizeMode="middle"
                   >
-                    {att.name || t('common.attachment')}
+                    {t('editor.imagesSelected', { count: imageAttachments.length })}
                   </Text>
-                  {formattedSize ? (
-                    <Text style={{ color: colors.subtleForeground, fontSize: 10 }}>
-                      {formattedSize}
-                    </Text>
-                  ) : null}
-                </View>
-                <TouchableOpacity
-                  onPress={() => handleRemoveAttachment(att.uri || idx)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  activeOpacity={0.7}
-                  style={{
-                    padding: 3,
-                    borderRadius: 6,
-                    backgroundColor: colors.card,
-                    marginLeft: 4,
-                  }}
+                )}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
                 >
-                  <X size={12} color={colors.mutedForeground} />
-                </TouchableOpacity>
+                  {imageAttachments.map((att, idx) => (
+                    <View
+                      key={att.uri || `img-att-${idx}`}
+                      style={{
+                        width: 88,
+                        height: 88,
+                        borderRadius: 12,
+                        overflow: 'hidden',
+                        backgroundColor: colors.background,
+                        borderColor: colors.border,
+                        borderWidth: 1,
+                        position: 'relative',
+                      }}
+                    >
+                      {att.uri ? (
+                        <ExpoImage
+                          source={{ uri: att.uri }}
+                          style={{ width: 88, height: 88 }}
+                          contentFit="cover"
+                        />
+                      ) : (
+                        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                          <ImageIcon size={20} color={colors.link} />
+                        </View>
+                      )}
+                      <TouchableOpacity
+                        onPress={() => handleRemoveAttachment(att.uri || idx)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        activeOpacity={0.75}
+                        style={{
+                          position: 'absolute',
+                          top: 4,
+                          right: 4,
+                          width: 22,
+                          height: 22,
+                          borderRadius: 11,
+                          backgroundColor: 'rgba(0, 0, 0, 0.72)',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <X size={12} color="#ffffff" />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </ScrollView>
               </View>
-            );
-          })}
-        </ScrollView>
-      )}
+            )}
+
+            {otherAttachments.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+              >
+                {otherAttachments.map((att, idx) => {
+                  const formattedSize = formatFileSize(att.size);
+                  return (
+                    <View
+                      key={att.uri || `file-att-${idx}`}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        backgroundColor: colors.background,
+                        borderColor: colors.border,
+                        borderWidth: 1,
+                        borderRadius: 10,
+                        paddingVertical: 5,
+                        paddingHorizontal: 9,
+                        gap: 6,
+                        maxWidth: 220,
+                      }}
+                    >
+                      <FileText size={14} color={colors.mutedForeground} />
+                      <View style={{ flexShrink: 1 }}>
+                        <Text
+                          style={{
+                            color: colors.foreground,
+                            fontSize: 12,
+                            fontWeight: '500',
+                          }}
+                          numberOfLines={1}
+                          ellipsizeMode="middle"
+                        >
+                          {att.name || t('common.attachment')}
+                        </Text>
+                        {formattedSize ? (
+                          <Text style={{ color: colors.subtleForeground, fontSize: 10 }}>
+                            {formattedSize}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => handleRemoveAttachment(att.uri || idx)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        activeOpacity={0.7}
+                        style={{
+                          padding: 3,
+                          borderRadius: 6,
+                          backgroundColor: colors.card,
+                          marginLeft: 4,
+                        }}
+                      >
+                        <X size={12} color={colors.mutedForeground} />
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+        );
+      })()}
 
       {/* 2. Mitte – Die Werkzeug-Icons */}
       <Animated.View

@@ -11,10 +11,14 @@ Zero trackers. Zero proprietary SDKs. Built specifically for people who keep the
 ## Screenshots
 
 <p align="center">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_home.jpg" width="200" alt="Home feed with WireGuard VPN toggle" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_themes.jpg" width="200" alt="Appearance picker with 14 IT and dark themes" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_wireguard.jpg" width="200" alt="WireGuard VPN toggle and storage settings" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_onboarding.jpg" width="200" alt="Onboarding screen with EN/DE language toggle" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_home.jpg" width="220" alt="Home feed with WireGuard VPN toggle" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_proxmox_theme.jpg" width="220" alt="Proxmox / Homelab theme" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_secops_theme.jpg" width="220" alt="Red Team / SecOps theme" />
+</p>
+<p align="center">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_themes.jpg" width="220" alt="Appearance picker with 14 IT and dark themes" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_wireguard.jpg" width="220" alt="WireGuard VPN toggle and storage settings" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_onboarding.jpg" width="220" alt="Onboarding screen with EN/DE language toggle" />
 </p>
 
 ---

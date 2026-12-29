@@ -163,6 +163,7 @@ export const TRANSLATIONS = {
     'editor.authErrorTitle': 'Authentication error',
     'editor.saveErrorTitle': 'Save error',
     'editor.routingErrorTitle': 'Routing error',
+    'editor.imagesSelected': '{count} images selected',
 
     // Memo Card
     'card.copyErrorTitle': 'Copy error',
@@ -183,6 +184,7 @@ export const TRANSLATIONS = {
     'card.archiveMenu': 'Archive',
     'card.deleteMenu': 'Delete',
     'card.videoDefaultName': 'Video attachment',
+    'card.tapToReload': 'Tap to reload',
 
     // Memo Link Modal
     'linkModal.title': 'Link / embed memo',
@@ -544,6 +546,7 @@ export const TRANSLATIONS = {
     'editor.authErrorTitle': 'Authentifizierungsfehler',
     'editor.saveErrorTitle': 'Speicherfehler',
     'editor.routingErrorTitle': 'Routing-Fehler',
+    'editor.imagesSelected': '{count} Bilder ausgewählt',
 
     // Memo Card
     'card.copyErrorTitle': 'Kopierfehler',
@@ -564,6 +567,7 @@ export const TRANSLATIONS = {
     'card.archiveMenu': 'Archivieren',
     'card.deleteMenu': 'Löschen',
     'card.videoDefaultName': 'Video-Anhang',
+    'card.tapToReload': 'Tippen zum erneuten Laden',
 
     // Memo Link Modal
     'linkModal.title': 'Notiz verlinken / einbetten',

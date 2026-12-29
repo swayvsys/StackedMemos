@@ -1,0 +1,4 @@
+- Verbesserte Mehrbild-Galerie (2-, 3- und 4+-Layouts) mit Vollbild-Lightbox, Pfeil-Navigation & Zähler
+- Größere quadratische Thumbnail-Vorschauen beim Hochladen mehrerer Bilder + sofortige Vorschau nach dem Speichern
+- Separate signierte ABI-Split-APKs für arm64-v8a, armeabi-v7a und x86_64
+- Proxmox / Homelab und Red Team / SecOps Screenshots ergänzt

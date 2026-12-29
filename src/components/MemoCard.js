@@ -28,6 +28,8 @@ import {
   Play,
   X,
   RefreshCw,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { formatRelativeTime } from '../utils/formatDate';
@@ -73,7 +75,7 @@ export default function MemoCard({
   const [storedToken, setStoredToken] = useState('');
   const [storedServer, setStoredServer] = useState('');
   const [downloadingResId, setDownloadingResId] = useState(null);
-  const [selectedImageSource, setSelectedImageSource] = useState(null);
+  const [selectedImageIndex, setSelectedImageIndex] = useState(null);
   const [cachedUris, setCachedUris] = useState({});
   const [loadingImages, setLoadingImages] = useState({});
   const [failedImages, setFailedImages] = useState({});
@@ -415,45 +417,74 @@ export default function MemoCard({
     );
   };
 
-  const renderSingleImageItem = (res, index, customContainerStyle, customImageStyle) => {
+  // Helper to resolve an authenticated image source object for a resource
+  const buildImageSource = (res, index) => {
     const resKey = res.id || res.name || `img-${index}`;
     const mediaSource = getMediaSource(res, cleanServer, cleanToken);
     const cachedUri = cachedUris[resKey];
-    const isLoading = loadingImages[resKey];
-    const isFailed = failedImages[resKey];
-
-    // Dual-Authentifizierung: URL-Parameter (?openapiId=...&token=...) + Authorization Header
     const fullImageUrl = cachedUri || mediaSource.uri || '';
     const hasQueryParams = fullImageUrl.includes('openapiId=') || fullImageUrl.includes('token=');
     const secureImageUrl =
-      cleanToken && !cachedUri && !hasQueryParams && (fullImageUrl.startsWith('http://') || fullImageUrl.startsWith('https://'))
+      cleanToken &&
+      !cachedUri &&
+      !hasQueryParams &&
+      (fullImageUrl.startsWith('http://') || fullImageUrl.startsWith('https://'))
         ? `${fullImageUrl}${fullImageUrl.includes('?') ? '&' : '?'}openapiId=${cleanToken}&token=${cleanToken}`
         : fullImageUrl;
 
-    const effectiveSource = {
-      uri: secureImageUrl,
-      headers: cleanToken && !cachedUri ? { Authorization: `Bearer ${cleanToken}` } : {},
+    return {
+      resKey,
+      mediaSource,
+      cachedUri,
+      effectiveSource: {
+        uri: secureImageUrl,
+        headers: cleanToken && !cachedUri ? { Authorization: `Bearer ${cleanToken}` } : {},
+      },
     };
+  };
 
-    // Feste Dimensionen garantieren: kein flex:1 in ScrollViews/FlatLists
+  // Precompute image resources & sources for the gallery lightbox
+  const imageResources = [];
+  resources.forEach((res, index) => {
+    if (classifyResourceType(res) === 'image') {
+      imageResources.push({ res, index });
+    }
+  });
+  const gallerySources = imageResources.map(({ res, index }) =>
+    buildImageSource(res, index).effectiveSource
+  );
+  const activeLightboxSource =
+    selectedImageIndex !== null ? gallerySources[selectedImageIndex] || null : null;
+
+  const renderSingleImageItem = (
+    res,
+    index,
+    galleryIdx,
+    customContainerStyle,
+    overlayCount = 0
+  ) => {
+    const { resKey, mediaSource, cachedUri, effectiveSource } = buildImageSource(res, index);
+    const isLoading = loadingImages[resKey];
+    const isFailed = failedImages[resKey];
+
     const containerStyle = {
       width: '100%',
-      height: 250,
+      height: 240,
       overflow: 'hidden',
-      borderRadius: 8,
+      borderRadius: 10,
       backgroundColor: colors.background,
       borderWidth: 1,
       borderColor: colors.border,
+      position: 'relative',
       ...customContainerStyle,
     };
 
     const imageStyle = {
       width: '100%',
-      height: containerStyle.height || 250,
-      ...customImageStyle,
+      height: '100%',
     };
 
-    // Solange der Token noch geladen wird, Platzhalter anzeigen, um unauthentifizierte 401-Requests zu vermeiden
+    // Wait for token to avoid unauthenticated 401 image requests
     if (!cleanToken && !cachedUri) {
       return (
         <View
@@ -494,7 +525,7 @@ export default function MemoCard({
               textAlign: 'center',
             }}
           >
-            Tippen zum erneuten Laden
+            {t('card.tapToReload')}
           </Text>
         </Pressable>
       );
@@ -503,7 +534,7 @@ export default function MemoCard({
     return (
       <Pressable
         key={resKey}
-        onPress={() => setSelectedImageSource(effectiveSource)}
+        onPress={() => setSelectedImageIndex(galleryIdx)}
         style={({ pressed }) => [
           containerStyle,
           {
@@ -520,13 +551,31 @@ export default function MemoCard({
           pointerEvents="none"
           onError={(e) => {
             console.warn(
-              '[MemoCard] Fehler beim Laden des Bildes:',
-              effectiveSource.uri,
+              '[MemoCard] Image load failed:',
+              res?.filename || res?.name || resKey,
               e?.error || e?.nativeEvent?.error
             );
             handleImageError(res, mediaSource, resKey);
           }}
         />
+        {overlayCount > 0 && (
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: 'rgba(0, 0, 0, 0.56)',
+              justifyContent: 'center',
+              alignItems: 'center',
+            }}
+          >
+            <Text style={{ color: '#ffffff', fontSize: 22, fontWeight: '800' }}>
+              +{overlayCount}
+            </Text>
+          </View>
+        )}
         {isLoading && (
           <View
             style={{
@@ -549,39 +598,79 @@ export default function MemoCard({
 
   const renderImageGallery = (images) => {
     if (images.length === 1) {
-      return renderSingleImageItem(
-        images[0].res,
-        0,
-        { width: '100%', height: 250, borderRadius: 8 },
-        { width: '100%', height: 250 }
-      );
+      return renderSingleImageItem(images[0].res, images[0].index, 0, {
+        width: '100%',
+        height: 240,
+        borderRadius: 10,
+      });
     }
 
     if (images.length === 2) {
       return (
-        <View style={{ flexDirection: 'row', gap: 8, width: '100%' }}>
-          {images.map(({ res, index }) =>
-            renderSingleImageItem(
-              res,
-              index,
-              { width: '48.5%', height: 160, borderRadius: 8 },
-              { width: '100%', height: 160 }
-            )
+        <View style={{ flexDirection: 'row', gap: 6, width: '100%' }}>
+          {images.map(({ res, index }, gIdx) =>
+            renderSingleImageItem(res, index, gIdx, {
+              flex: 1,
+              minWidth: 0,
+              height: 175,
+              borderRadius: 10,
+            })
           )}
         </View>
       );
     }
 
+    if (images.length === 3) {
+      return (
+        <View style={{ gap: 6, width: '100%' }}>
+          {renderSingleImageItem(images[0].res, images[0].index, 0, {
+            width: '100%',
+            height: 185,
+            borderRadius: 10,
+          })}
+          <View style={{ flexDirection: 'row', gap: 6, width: '100%' }}>
+            {[1, 2].map((gIdx) =>
+              renderSingleImageItem(images[gIdx].res, images[gIdx].index, gIdx, {
+                flex: 1,
+                minWidth: 0,
+                height: 135,
+                borderRadius: 10,
+              })
+            )}
+          </View>
+        </View>
+      );
+    }
+
+    const overflowCount = images.length > 4 ? images.length - 4 : 0;
     return (
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, width: '100%' }}>
-        {images.map(({ res, index }) =>
-          renderSingleImageItem(
-            res,
-            index,
-            { width: '48.5%', height: 130, borderRadius: 8 },
-            { width: '100%', height: 130 }
-          )
-        )}
+      <View style={{ gap: 6, width: '100%' }}>
+        <View style={{ flexDirection: 'row', gap: 6, width: '100%' }}>
+          {[0, 1].map((gIdx) =>
+            renderSingleImageItem(images[gIdx].res, images[gIdx].index, gIdx, {
+              flex: 1,
+              minWidth: 0,
+              height: 140,
+              borderRadius: 10,
+            })
+          )}
+        </View>
+        <View style={{ flexDirection: 'row', gap: 6, width: '100%' }}>
+          {[2, 3].map((gIdx) =>
+            renderSingleImageItem(
+              images[gIdx].res,
+              images[gIdx].index,
+              gIdx,
+              {
+                flex: 1,
+                minWidth: 0,
+                height: 140,
+                borderRadius: 10,
+              },
+              gIdx === 3 ? overflowCount : 0
+            )
+          )}
+        </View>
       </View>
     );
   };
@@ -957,16 +1046,16 @@ export default function MemoCard({
       {/* Card Attachments: Bilder, Videos, Dateien */}
       {renderAttachments()}
 
-      {/* Vollbild-Bildbetrachter Modal: wird nur gerendert wenn aktiv */}
-      {Boolean(selectedImageSource && selectedImageSource.uri) && (
+      {/* Fullscreen Image Lightbox Modal with Prev/Next Navigation */}
+      {Boolean(activeLightboxSource && activeLightboxSource.uri) && (
         <Modal
           visible={true}
           transparent={true}
           animationType="fade"
-          onRequestClose={() => setSelectedImageSource(null)}
+          onRequestClose={() => setSelectedImageIndex(null)}
         >
           <Pressable
-            onPress={() => setSelectedImageSource(null)}
+            onPress={() => setSelectedImageIndex(null)}
             style={{
               flex: 1,
               backgroundColor: '#000000',
@@ -974,9 +1063,31 @@ export default function MemoCard({
               alignItems: 'center',
             }}
           >
-            {/* Schließen Button */}
+            {/* Counter Pill (when multiple images) */}
+            {gallerySources.length > 1 && (
+              <View
+                style={{
+                  position: 'absolute',
+                  top: 54,
+                  alignSelf: 'center',
+                  zIndex: 20,
+                  backgroundColor: colors.card,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  paddingHorizontal: 14,
+                  paddingVertical: 5,
+                }}
+              >
+                <Text style={{ color: colors.foreground, fontSize: 12, fontWeight: '700' }}>
+                  {selectedImageIndex + 1} / {gallerySources.length}
+                </Text>
+              </View>
+            )}
+
+            {/* Close Button */}
             <TouchableOpacity
-              onPress={() => setSelectedImageSource(null)}
+              onPress={() => setSelectedImageIndex(null)}
               hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}
               style={{
                 position: 'absolute',
@@ -996,13 +1107,63 @@ export default function MemoCard({
               <X size={20} color={colors.foreground} />
             </TouchableOpacity>
 
-            {selectedImageSource && (
-              <Image
-                source={selectedImageSource}
-                style={{ width: '96%', height: '85%' }}
-                contentFit="contain"
-                transition={200}
-              />
+            <Image
+              source={activeLightboxSource}
+              style={{ width: '96%', height: '80%' }}
+              contentFit="contain"
+              transition={200}
+            />
+
+            {/* Previous / Next Navigation Buttons */}
+            {gallerySources.length > 1 && (
+              <View
+                style={{
+                  position: 'absolute',
+                  bottom: 48,
+                  flexDirection: 'row',
+                  gap: 24,
+                  zIndex: 20,
+                }}
+              >
+                <TouchableOpacity
+                  onPress={() =>
+                    setSelectedImageIndex(
+                      (prev) => (prev - 1 + gallerySources.length) % gallerySources.length
+                    )
+                  }
+                  activeOpacity={0.75}
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 22,
+                    backgroundColor: colors.card,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <ChevronLeft size={22} color={colors.foreground} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() =>
+                    setSelectedImageIndex((prev) => (prev + 1) % gallerySources.length)
+                  }
+                  activeOpacity={0.75}
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 22,
+                    backgroundColor: colors.card,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <ChevronRight size={22} color={colors.foreground} />
+                </TouchableOpacity>
+              </View>
             )}
           </Pressable>
         </Modal>
