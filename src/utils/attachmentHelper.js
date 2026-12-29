@@ -839,6 +839,22 @@ export async function downloadAndShareFile({ resource, baseUrl = '', token = '' 
 }
 
 /**
+ * Builds a collision-resistant, ASCII-safe cache file path for downloaded image previews.
+ * @param {object} resource
+ * @param {string} [mediaUri]
+ * @param {string} [cacheDir]
+ * @returns {string}
+ */
+export function buildSafeImageCachePath(resource, mediaUri = '', cacheDir = '') {
+  const rawUid = String(resource?.name || resource?.id || '');
+  const safeUid = rawUid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);
+  const rawFile = sanitizeFileName(resource?.filename || resource?.name, mediaUri);
+  const safeFile = rawFile.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const prefix = safeUid ? `img_${safeUid}_` : 'img_';
+  return `${cacheDir}${prefix}${safeFile}`;
+}
+
+/**
  * Downloads an image to local cache without triggering a share sheet
  * Used as automatic fallback if native Image pipeline experiences header issues
  * @param {object} params
@@ -854,9 +870,8 @@ export async function downloadImageToCache({ resource, baseUrl = '', token = '' 
   const mediaSource = getMediaSource(resource, baseUrl, token);
   if (!mediaSource.uri) throw new Error('Ungültige URI für Bild.');
 
-  const fileName = sanitizeFileName(resource.filename || resource.name, mediaSource.uri);
   const cacheDir = fs.cacheDirectory || `${fs.documentDirectory || ''}cache/`;
-  const localUri = `${cacheDir}img_${fileName}`;
+  const localUri = buildSafeImageCachePath(resource, mediaSource.uri, cacheDir);
 
   if (typeof fs.downloadAsync === 'function') {
     const downloadResult = await fs.downloadAsync(mediaSource.uri, localUri, {

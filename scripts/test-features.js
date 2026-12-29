@@ -66,8 +66,13 @@ async function runTests() {
   const { buildDraftFromShareIntent } = await loadModule(
     '../src/utils/shareIntentHelper.js'
   );
-  const { parsePickedAssets, buildMemoPayload, extractMemoResources, getResourceUrl } =
-    await loadModule('../src/utils/attachmentHelper.js');
+  const {
+    parsePickedAssets,
+    buildMemoPayload,
+    extractMemoResources,
+    getResourceUrl,
+    buildSafeImageCachePath,
+  } = await loadModule('../src/utils/attachmentHelper.js');
   const { isLikelyOfflineError, flushOfflineQueue } = await loadModule(
     '../src/services/offlineSync.js'
   );
@@ -741,6 +746,57 @@ async function runTests() {
     );
     assert.equal(legacyPatch.opts.headers.Authorization, 'Bearer jwt_old');
     assert.equal(legacyUpdated.content, 'Alter Server Text');
+  });
+
+  test('MemoCard image gallery uses explicit pixel dimensions without flex:1 or height:100%', () => {
+    const fs = require('node:fs');
+    const memoCardPath = path.resolve(__dirname, '../src/components/MemoCard.js');
+    const source = fs.readFileSync(memoCardPath, 'utf8');
+
+    assert.ok(
+      source.includes('useWindowDimensions'),
+      'MemoCard must derive gallery dimensions from useWindowDimensions'
+    );
+
+    const singleStart = source.indexOf('const renderSingleImageItem =');
+    const galleryStart = source.indexOf('const renderImageGallery =');
+    const videoStart = source.indexOf('const renderVideoPlayer =');
+    assert.ok(singleStart !== -1 && galleryStart > singleStart && videoStart > galleryStart);
+
+    const singleBlock = source.slice(singleStart, galleryStart);
+    const galleryBlock = source.slice(galleryStart, videoStart);
+
+    assert.ok(
+      !/height:\s*['"]100%['"]/.test(singleBlock),
+      'renderSingleImageItem must not use height: "100%" on expo-image inside FlatList'
+    );
+    assert.ok(
+      !/flex:\s*1/.test(galleryBlock),
+      'renderImageGallery must not use flex: 1 inside FlatList row containers'
+    );
+    assert.ok(
+      !/width:\s*['"]100%['"]/.test(galleryBlock),
+      'renderImageGallery must use explicit pixel widths instead of width: "100%"'
+    );
+  });
+
+  test('buildSafeImageCachePath produces distinct ASCII-safe paths for duplicate filenames', () => {
+    const path1 = buildSafeImageCachePath(
+      { name: 'attachments/abc1', filename: 'photo (1).jpg' },
+      'https://memos.example.com/file/attachments/abc1/photo%20(1).jpg',
+      'file:///cache/'
+    );
+    const path2 = buildSafeImageCachePath(
+      { name: 'attachments/abc2', filename: 'photo (1).jpg' },
+      'https://memos.example.com/file/attachments/abc2/photo%20(1).jpg',
+      'file:///cache/'
+    );
+
+    assert.notEqual(path1, path2);
+    assert.ok(path1.startsWith('file:///cache/img_'));
+    assert.ok(path2.startsWith('file:///cache/img_'));
+    assert.ok(!/[\s()]/.test(path1), `Expected ASCII-safe path without spaces/parens: ${path1}`);
+    assert.ok(!/[\s()]/.test(path2), `Expected ASCII-safe path without spaces/parens: ${path2}`);
   });
 
   let passed = 0;

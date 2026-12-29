@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   Alert,
   ActivityIndicator,
   Linking,
+  useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
@@ -79,6 +80,15 @@ export default function MemoCard({
   const [cachedUris, setCachedUris] = useState({});
   const [loadingImages, setLoadingImages] = useState({});
   const [failedImages, setFailedImages] = useState({});
+  const { width: windowWidth } = useWindowDimensions();
+  const [measuredGalleryWidth, setMeasuredGalleryWidth] = useState(0);
+  const fallbackAttemptedRef = useRef({});
+  const galleryWidth =
+    measuredGalleryWidth > 60
+      ? measuredGalleryWidth
+      : Math.max(200, Math.floor((windowWidth || 360) - 66));
+  const tileGap = 6;
+  const halfTileWidth = Math.max(80, Math.floor((galleryWidth - tileGap) / 2));
 
   // Sync / Fallback: Token und Server-URL aus Props oder AsyncStorage laden
   useEffect(() => {
@@ -209,12 +219,21 @@ export default function MemoCard({
   };
 
   // Automatischer Fallback: Falls nativ 401 auftritt, lade Bild per FileSystem in den Cache
-  const handleImageError = async (res, mediaSource, resKey) => {
+  const handleImageError = async (res, mediaSource, resKey, forceRetry = false) => {
+    if (!forceRetry && fallbackAttemptedRef.current[resKey]) {
+      setFailedImages((prev) => ({ ...prev, [resKey]: true }));
+      return;
+    }
+    fallbackAttemptedRef.current[resKey] = true;
+
     console.warn(
       '[MemoCard] Native image load failed, activating download fallback for:',
       res?.filename || res?.name || resKey
     );
-    if (!cleanToken) return;
+    if (!cleanToken) {
+      setFailedImages((prev) => ({ ...prev, [resKey]: true }));
+      return;
+    }
 
     try {
       setLoadingImages((prev) => ({ ...prev, [resKey]: true }));
@@ -404,8 +423,16 @@ export default function MemoCard({
     });
 
     return (
-      <View style={{ marginTop: 10, gap: 10 }}>
-        {/* 1. Bilder (Thumbnail / Grid mit Pressable & Vollbild-Modal) */}
+      <View
+        style={{ marginTop: 10, gap: 10 }}
+        onLayout={(e) => {
+          const w = Math.floor(e?.nativeEvent?.layout?.width || 0);
+          if (w > 60 && Math.abs(w - measuredGalleryWidth) > 2) {
+            setMeasuredGalleryWidth(w);
+          }
+        }}
+      >
+        {/* 1. Bilder (Thumbnail / Grid mit expliziten Pixelmassen & Vollbild-Modal) */}
         {images.length > 0 && renderImageGallery(images)}
 
         {/* 2. Videos (nativer Video-Player Fallback) */}
@@ -418,13 +445,13 @@ export default function MemoCard({
   };
 
   // Helper to resolve an authenticated image source object for a resource
-  const buildImageSource = (res, index) => {
+  const buildImageSource = (res, index, { thumbnail = false } = {}) => {
     const resKey = res.id || res.name || `img-${index}`;
     const mediaSource = getMediaSource(res, cleanServer, cleanToken);
     const cachedUri = cachedUris[resKey];
     const fullImageUrl = cachedUri || mediaSource.uri || '';
     const hasQueryParams = fullImageUrl.includes('openapiId=') || fullImageUrl.includes('token=');
-    const secureImageUrl =
+    let secureImageUrl =
       cleanToken &&
       !cachedUri &&
       !hasQueryParams &&
@@ -432,18 +459,42 @@ export default function MemoCard({
         ? `${fullImageUrl}${fullImageUrl.includes('?') ? '&' : '?'}openapiId=${cleanToken}&token=${cleanToken}`
         : fullImageUrl;
 
+    const isAnimatedOrVector =
+      /image\/(gif|svg)/i.test(res?.type || res?.mimeType || '') ||
+      /\.(gif|svg)$/i.test(res?.filename || res?.name || '');
+    const isMemosFileRoute =
+      secureImageUrl.includes('/file/attachments/') ||
+      secureImageUrl.includes('/file/resources/');
+    if (
+      thumbnail &&
+      !cachedUri &&
+      !isAnimatedOrVector &&
+      isMemosFileRoute &&
+      (secureImageUrl.startsWith('http://') || secureImageUrl.startsWith('https://')) &&
+      !secureImageUrl.includes('thumbnail=')
+    ) {
+      secureImageUrl = `${secureImageUrl}${secureImageUrl.includes('?') ? '&' : '?'}thumbnail=true`;
+    }
+
+    const baseHeaders =
+      mediaSource.headers && Object.keys(mediaSource.headers).length > 0
+        ? mediaSource.headers
+        : cleanToken
+        ? { Authorization: `Bearer ${cleanToken}` }
+        : {};
+
     return {
       resKey,
       mediaSource,
       cachedUri,
       effectiveSource: {
         uri: secureImageUrl,
-        headers: cleanToken && !cachedUri ? { Authorization: `Bearer ${cleanToken}` } : {},
+        headers: !cachedUri ? baseHeaders : {},
       },
     };
   };
 
-  // Precompute image resources & sources for the gallery lightbox
+  // Precompute image resources & full-resolution sources for the gallery lightbox
   const imageResources = [];
   resources.forEach((res, index) => {
     if (classifyResourceType(res) === 'image') {
@@ -451,7 +502,7 @@ export default function MemoCard({
     }
   });
   const gallerySources = imageResources.map(({ res, index }) =>
-    buildImageSource(res, index).effectiveSource
+    buildImageSource(res, index, { thumbnail: false }).effectiveSource
   );
   const activeLightboxSource =
     selectedImageIndex !== null ? gallerySources[selectedImageIndex] || null : null;
@@ -460,28 +511,34 @@ export default function MemoCard({
     res,
     index,
     galleryIdx,
-    customContainerStyle,
-    overlayCount = 0
+    { width, height, marginRight = 0, overlayCount = 0 }
   ) => {
-    const { resKey, mediaSource, cachedUri, effectiveSource } = buildImageSource(res, index);
+    const { resKey, mediaSource, cachedUri, effectiveSource } = buildImageSource(
+      res,
+      index,
+      { thumbnail: true }
+    );
     const isLoading = loadingImages[resKey];
     const isFailed = failedImages[resKey];
 
+    const safeW = Math.max(60, Math.floor(width));
+    const safeH = Math.max(60, Math.floor(height));
+
     const containerStyle = {
-      width: '100%',
-      height: 240,
+      width: safeW,
+      height: safeH,
+      marginRight,
       overflow: 'hidden',
       borderRadius: 10,
       backgroundColor: colors.background,
       borderWidth: 1,
       borderColor: colors.border,
       position: 'relative',
-      ...customContainerStyle,
     };
 
     const imageStyle = {
-      width: '100%',
-      height: '100%',
+      width: safeW,
+      height: safeH,
     };
 
     // Wait for token to avoid unauthenticated 401 image requests
@@ -504,9 +561,10 @@ export default function MemoCard({
 
     if (isFailed) {
       return (
-        <Pressable
+        <TouchableOpacity
           key={resKey}
-          onPress={() => handleImageError(res, mediaSource, resKey)}
+          activeOpacity={0.85}
+          onPress={() => handleImageError(res, mediaSource, resKey, true)}
           style={[
             containerStyle,
             {
@@ -527,20 +585,16 @@ export default function MemoCard({
           >
             {t('card.tapToReload')}
           </Text>
-        </Pressable>
+        </TouchableOpacity>
       );
     }
 
     return (
-      <Pressable
+      <TouchableOpacity
         key={resKey}
+        activeOpacity={0.88}
         onPress={() => setSelectedImageIndex(galleryIdx)}
-        style={({ pressed }) => [
-          containerStyle,
-          {
-            opacity: pressed ? 0.9 : 1,
-          },
-        ]}
+        style={containerStyle}
       >
         <Image
           key={`${effectiveSource.uri}-${cleanToken ? cleanToken.slice(-8) : 'none'}`}
@@ -548,7 +602,6 @@ export default function MemoCard({
           style={imageStyle}
           contentFit="cover"
           transition={200}
-          pointerEvents="none"
           onError={(e) => {
             console.warn(
               '[MemoCard] Image load failed:',
@@ -592,28 +645,30 @@ export default function MemoCard({
             <ActivityIndicator size="small" color={colors.link} />
           </View>
         )}
-      </Pressable>
+      </TouchableOpacity>
     );
   };
 
   const renderImageGallery = (images) => {
     if (images.length === 1) {
-      return renderSingleImageItem(images[0].res, images[0].index, 0, {
-        width: '100%',
-        height: 240,
-        borderRadius: 10,
-      });
+      return (
+        <View style={{ width: galleryWidth, height: 240 }}>
+          {renderSingleImageItem(images[0].res, images[0].index, 0, {
+            width: galleryWidth,
+            height: 240,
+          })}
+        </View>
+      );
     }
 
     if (images.length === 2) {
       return (
-        <View style={{ flexDirection: 'row', gap: 6, width: '100%' }}>
+        <View style={{ flexDirection: 'row', width: galleryWidth, height: 175 }}>
           {images.map(({ res, index }, gIdx) =>
             renderSingleImageItem(res, index, gIdx, {
-              flex: 1,
-              minWidth: 0,
+              width: halfTileWidth,
               height: 175,
-              borderRadius: 10,
+              marginRight: gIdx === 0 ? tileGap : 0,
             })
           )}
         </View>
@@ -622,19 +677,24 @@ export default function MemoCard({
 
     if (images.length === 3) {
       return (
-        <View style={{ gap: 6, width: '100%' }}>
+        <View style={{ width: galleryWidth, height: 185 + tileGap + 135 }}>
           {renderSingleImageItem(images[0].res, images[0].index, 0, {
-            width: '100%',
+            width: galleryWidth,
             height: 185,
-            borderRadius: 10,
           })}
-          <View style={{ flexDirection: 'row', gap: 6, width: '100%' }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              width: galleryWidth,
+              height: 135,
+              marginTop: tileGap,
+            }}
+          >
             {[1, 2].map((gIdx) =>
               renderSingleImageItem(images[gIdx].res, images[gIdx].index, gIdx, {
-                flex: 1,
-                minWidth: 0,
+                width: halfTileWidth,
                 height: 135,
-                borderRadius: 10,
+                marginRight: gIdx === 1 ? tileGap : 0,
               })
             )}
           </View>
@@ -644,31 +704,31 @@ export default function MemoCard({
 
     const overflowCount = images.length > 4 ? images.length - 4 : 0;
     return (
-      <View style={{ gap: 6, width: '100%' }}>
-        <View style={{ flexDirection: 'row', gap: 6, width: '100%' }}>
+      <View style={{ width: galleryWidth, height: 140 + tileGap + 140 }}>
+        <View style={{ flexDirection: 'row', width: galleryWidth, height: 140 }}>
           {[0, 1].map((gIdx) =>
             renderSingleImageItem(images[gIdx].res, images[gIdx].index, gIdx, {
-              flex: 1,
-              minWidth: 0,
+              width: halfTileWidth,
               height: 140,
-              borderRadius: 10,
+              marginRight: gIdx === 0 ? tileGap : 0,
             })
           )}
         </View>
-        <View style={{ flexDirection: 'row', gap: 6, width: '100%' }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            width: galleryWidth,
+            height: 140,
+            marginTop: tileGap,
+          }}
+        >
           {[2, 3].map((gIdx) =>
-            renderSingleImageItem(
-              images[gIdx].res,
-              images[gIdx].index,
-              gIdx,
-              {
-                flex: 1,
-                minWidth: 0,
-                height: 140,
-                borderRadius: 10,
-              },
-              gIdx === 3 ? overflowCount : 0
-            )
+            renderSingleImageItem(images[gIdx].res, images[gIdx].index, gIdx, {
+              width: halfTileWidth,
+              height: 140,
+              marginRight: gIdx === 2 ? tileGap : 0,
+              overlayCount: gIdx === 3 ? overflowCount : 0,
+            })
           )}
         </View>
       </View>

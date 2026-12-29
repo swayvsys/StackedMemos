@@ -3,6 +3,8 @@ const { withGradleProperties, withAppBuildGradle } = require('@expo/config-plugi
 const ABI_LIST = ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
 
 const OPTIMIZED_PROPERTIES = {
+  // Increase JVM heap & metaspace so R8/Gradle builds finish without daemon expiry warnings
+  'org.gradle.jvmargs': '-Xmx4096m -XX:MaxMetaspaceSize=1024m',
   // Build lean per-ABI APKs for modern phones, older 32-bit devices, and x86_64 emulators/Chromebooks
   reactNativeArchitectures: ABI_LIST.join(','),
   // R8 bytecode shrinking, resource shrinking & PNG crunching for release APK builds
