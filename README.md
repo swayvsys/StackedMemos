@@ -1,25 +1,68 @@
-# StackedMemos
+<p align="center">
+  <img src="assets/readme-banner.png" alt="StackedMemos — Homelab-First Android Client for Memos" width="100%" />
+</p>
 
-[![CI](https://github.com/swayvsys/StackedMemos/actions/workflows/ci.yml/badge.svg)](https://github.com/swayvsys/StackedMemos/actions/workflows/ci.yml)
+<p align="center">
+  <a href="https://github.com/swayvsys/StackedMemos/releases/latest"><img src="https://img.shields.io/github/v/release/swayvsys/StackedMemos?style=flat-square&color=22c55e&label=Release" alt="Latest Release" /></a>
+  <a href="https://github.com/swayvsys/StackedMemos/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/swayvsys/StackedMemos/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-3b82f6?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android" />
+  <img src="https://img.shields.io/badge/Memos-v0.24%20%26%2026.x-18181b?style=flat-square" alt="Memos v0.24 & 26.x" />
+  <img src="https://img.shields.io/badge/Trackers-0-22c55e?style=flat-square" alt="Zero Trackers" />
+</p>
 
-**A homelab-first, open-source mobile client for self-hosted [Memos](https://github.com/usememos/memos) servers (`v0.24` & `26.x`).**
-
-Zero trackers. Zero proprietary SDKs. Built specifically for people who keep their notes inside their own homelab behind private Root CAs or WireGuard VPNs.
+<p align="center">
+  <strong>A homelab-first, open-source Android client for self-hosted <a href="https://github.com/usememos/memos">Memos</a> servers (<code>v0.24</code> &amp; <code>26.x</code>).</strong><br/>
+  Zero trackers. Zero proprietary SDKs. Built for people who keep their notes behind private Root CAs or WireGuard VPNs.
+</p>
 
 ---
 
 ## Screenshots
 
-<p align="center">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_home.jpg" width="220" alt="Home feed with WireGuard VPN toggle" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_proxmox_theme.jpg" width="220" alt="Proxmox / Homelab theme" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_secops_theme.jpg" width="220" alt="Red Team / SecOps theme" />
-</p>
-<p align="center">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_themes.jpg" width="220" alt="Appearance picker with 14 IT and dark themes" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_wireguard.jpg" width="220" alt="WireGuard VPN toggle and storage settings" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_onboarding.jpg" width="220" alt="Onboarding screen with EN/DE language toggle" />
-</p>
+### Core Workflow & Homelab Networking
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_home.jpg" width="230" alt="Clean Feed & Quick Capture" /><br/>
+      <strong>Clean Feed &amp; Quick Capture</strong><br/>
+      <sub>Timeline with date &amp; tag filters, inline editor, multi-image grid &amp; offline outbox</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_wireguard.jpg" width="230" alt="1-Tap WireGuard & Private CA" /><br/>
+      <strong>1-Tap WireGuard &amp; Private CA</strong><br/>
+      <sub>Opt-in VPN toggle in the header, Step-CA / user CA trust &amp; storage controls</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_onboarding.jpg" width="230" alt="Fast Self-Hosted Setup" /><br/>
+      <strong>Fast Self-Hosted Setup</strong><br/>
+      <sub>Connect via URL + Personal Access Token with live EN / DE switch</sub>
+    </td>
+  </tr>
+</table>
+
+### 14 Built-in Themes (Ops, DevOps & Retro-IT)
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_themes.jpg" width="230" alt="Live Theme Switcher" /><br/>
+      <strong>Live Theme Switcher</strong><br/>
+      <sub>2 clean dark themes + 12 monospace Ops, Cloud &amp; Cyber themes</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_proxmox_theme.jpg" width="230" alt="Proxmox / Homelab Theme" /><br/>
+      <strong>Proxmox / Homelab (<code>PVE</code>)</strong><br/>
+      <sub>Amber PVE terminal accents, custom prompt &amp; monospace feed</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_secops_theme.jpg" width="230" alt="Red Team / SecOps Theme" /><br/>
+      <strong>Red Team / SecOps (<code>SEC</code>)</strong><br/>
+      <sub>Crimson SOC console palette, sharp pane radii &amp; Kali-style header</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
