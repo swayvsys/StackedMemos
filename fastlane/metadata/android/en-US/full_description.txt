@@ -1,0 +1,13 @@
+StackedMemos is an open-source, tracker-free mobile client built for self-hosted Memos servers (v0.24 & 26.x).
+
+Features:
+- Homelab-first networking: trusts user-installed Root CAs (e.g. Step-CA) and local HTTP IPs
+- Optional 1-tap WireGuard VPN toggle right in the header
+- 14 live themes including 12 IT, Sysadmin, DevOps, Cyber & Retro terminal themes with custom prompts
+- English and German UI with live switching
+- Dual-API auto-detection for Memos v0.24.x and 26.x
+- Offline outbox with automatic background sync
+- Android Share Intent support, camera/gallery/file attachments, inline editing
+- Tag renaming & merging, Markdown/JSON export, Personal Access Token management
+- Live admin views for Members, System info, and SSO providers
+- Lightweight arm64/R8 build with zero analytics or proprietary SDKs

@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "StackedMemos",
+    "slug": "stacked-memos",
+    "scheme": "stackedmemos",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "versionCode": 1,
+      "package": "io.github.swayvsys.stackedmemos",
+      "adaptiveIcon": {
+        "backgroundColor": "#0f0f0f",
+        "foregroundImage": "./assets/adaptive-icon.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "./plugins/withCustomNetworkSecurity.js",
+      "./plugins/withWireGuardControl.js",
+      "./plugins/withAndroidBuildOptimization.js",
+      "./plugins/withAndroidReleaseSigning.js",
+      "expo-sharing",
+      "expo-image",
+      "expo-status-bar",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "StackedMemos needs access to your photos so you can attach images directly to your memos.",
+          "cameraPermission": "StackedMemos needs access to your camera so you can take photos and attach them directly to your memos."
+        }
+      ],
+      [
+        "expo-share-intent",
+        {
+          "disableIOS": true,
+          "androidIntentFilters": ["text/*", "image/*", "video/*", "*/*"],
+          "androidMultiIntentFilters": ["image/*", "video/*", "*/*"]
+        }
+      ]
+    ]
+  }
+}

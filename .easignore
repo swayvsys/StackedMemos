@@ -1,0 +1,10 @@
+# Exclude non-build files from EAS Build uploads
+node_modules/
+.expo/
+dist/
+scripts/
+.env
+.env.*
+AGENTS.md
+*.log
+.git/

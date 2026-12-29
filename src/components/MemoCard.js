@@ -1,0 +1,1074 @@
+import React, { useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  Pressable,
+  Modal,
+  Alert,
+  ActivityIndicator,
+  Linking,
+} from 'react-native';
+import { Image } from 'expo-image';
+import * as Clipboard from 'expo-clipboard';
+import {
+  MoreHorizontal,
+  Pencil,
+  Copy,
+  Archive,
+  Trash2,
+  Lock,
+  Users,
+  Globe,
+  Check,
+  Clock,
+  FileText,
+  Download,
+  Play,
+  X,
+  RefreshCw,
+} from 'lucide-react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { formatRelativeTime } from '../utils/formatDate';
+import UserAvatar from './UserAvatar';
+import {
+  extractMemoResources,
+  getMediaSource,
+  classifyResourceType,
+  downloadAndShareFile,
+  downloadImageToCache,
+  formatFileSize,
+} from '../utils/attachmentHelper';
+import {
+  normalizeClickableUrl,
+  parseMemoLineTokens,
+  extractStandaloneWebLink,
+  extractInlinePreviewUrls,
+} from '../utils/linkParser';
+import LinkPreviewCard from './LinkPreviewCard';
+import { useTheme } from '../theme/ThemeContext';
+import { useI18n } from '../i18n/I18nContext';
+
+export default function MemoCard({
+  memo,
+  username = 'User',
+  avatarUrl = '',
+  serverUrl = '',
+  accessToken = '',
+  onDelete,
+  onArchive,
+  onUpdate,
+  onTagPress,
+  linkPreviewsEnabled = true,
+  linkTapBehavior = 'open',
+}) {
+  const { colors, isTerminal, monoFont, cardRadius, terminal } = useTheme();
+  const { t, language } = useI18n();
+  const [showMenu, setShowMenu] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editContent, setEditContent] = useState('');
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [storedToken, setStoredToken] = useState('');
+  const [storedServer, setStoredServer] = useState('');
+  const [downloadingResId, setDownloadingResId] = useState(null);
+  const [selectedImageSource, setSelectedImageSource] = useState(null);
+  const [cachedUris, setCachedUris] = useState({});
+  const [loadingImages, setLoadingImages] = useState({});
+  const [failedImages, setFailedImages] = useState({});
+
+  // Sync / Fallback: Token und Server-URL aus Props oder AsyncStorage laden
+  useEffect(() => {
+    let isMounted = true;
+    (async () => {
+      try {
+        const [primaryToken, legacyToken, primaryUrl, legacyUrl] = await Promise.all([
+          AsyncStorage.getItem('@memos_access_token'),
+          AsyncStorage.getItem('memos_access_token'),
+          AsyncStorage.getItem('@memos_server_url'),
+          AsyncStorage.getItem('memos_server_url'),
+        ]);
+
+        if (isMounted) {
+          const t = primaryToken || legacyToken;
+          const s = primaryUrl || legacyUrl;
+          if (t) setStoredToken(t);
+          if (s) setStoredServer(s);
+        }
+      } catch (e) {
+        // ignore
+      }
+    })();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Effektive Server-URL und Access-Token ermitteln (Props -> Memo -> AsyncStorage)
+  const cleanServer = (serverUrl || memo.serverUrl || storedServer || '')
+    .trim()
+    .replace(/\/+$/, '');
+
+  const rawToken = accessToken || storedToken || '';
+  let cleanToken = String(rawToken || '').trim().replace(/^["']|["']$/g, '');
+  if (cleanToken.toLowerCase().startsWith('bearer ')) {
+    cleanToken = cleanToken.slice(7).trim();
+  }
+  cleanToken = cleanToken.replace(/^["']|["']$/g, '').trim();
+
+  const relativeTime = formatRelativeTime(memo.createTime || memo.timestamp, language);
+
+  const handleCopy = async () => {
+    setShowMenu(false);
+    try {
+      await Clipboard.setStringAsync(memo.content || '');
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.warn('[MemoCard] Copy failed:', err);
+      Alert.alert(
+        t('card.copyErrorTitle'),
+        t('card.copyErrorBody')
+      );
+    }
+  };
+
+  const handleArchive = () => {
+    setShowMenu(false);
+    if (onArchive) onArchive(memo);
+  };
+
+  const handleToggleEdit = () => {
+    if (isEditing) {
+      setIsEditing(false);
+      setEditContent('');
+      return;
+    }
+    setShowMenu(false);
+    setEditContent(
+      typeof memo.content === 'string' ? memo.content : String(memo.content || '')
+    );
+    setIsEditing(true);
+  };
+
+  const handleSaveEdit = async () => {
+    if (isSavingEdit || !onUpdate) return;
+    if (!editContent.trim() && resources.length === 0) {
+      Alert.alert(t('common.notice'), t('card.emptyMemo'));
+      return;
+    }
+    setIsSavingEdit(true);
+    try {
+      const ok = await onUpdate(memo, editContent);
+      if (ok) {
+        setIsEditing(false);
+      }
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  const handleDelete = () => {
+    setShowMenu(false);
+    Alert.alert(
+      t('card.deleteTitle'),
+      t('card.deleteBody'),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('common.delete'),
+          style: 'destructive',
+          onPress: () => onDelete && onDelete(memo),
+        },
+      ]
+    );
+  };
+
+  const handleDownloadAndShare = async (res) => {
+    const resKey = res.id || res.name || res.filename;
+    try {
+      setDownloadingResId(resKey);
+      await downloadAndShareFile({
+        resource: res,
+        baseUrl: cleanServer,
+        token: cleanToken,
+      });
+    } catch (err) {
+      console.error('[MemoCard] Fehler beim Downloaden/Teilen:', err);
+      Alert.alert(
+        t('card.downloadErrorTitle'),
+        err.message || t('card.downloadErrorBody')
+      );
+    } finally {
+      setDownloadingResId(null);
+    }
+  };
+
+  // Automatischer Fallback: Falls nativ 401 auftritt, lade Bild per FileSystem in den Cache
+  const handleImageError = async (res, mediaSource, resKey) => {
+    console.warn(
+      '[MemoCard] Native image load failed, activating download fallback for:',
+      res?.filename || res?.name || resKey
+    );
+    if (!cleanToken) return;
+
+    try {
+      setLoadingImages((prev) => ({ ...prev, [resKey]: true }));
+      const localUri = await downloadImageToCache({
+        resource: res,
+        baseUrl: cleanServer,
+        token: cleanToken,
+      });
+
+      if (localUri && localUri.startsWith('file://')) {
+        setCachedUris((prev) => ({ ...prev, [resKey]: localUri }));
+        setFailedImages((prev) => ({ ...prev, [resKey]: false }));
+      } else {
+        setFailedImages((prev) => ({ ...prev, [resKey]: true }));
+      }
+    } catch (err) {
+      console.error('[MemoCard] Download-Fallback fehlgeschlagen:', err.message);
+      setFailedImages((prev) => ({ ...prev, [resKey]: true }));
+    } finally {
+      setLoadingImages((prev) => ({ ...prev, [resKey]: false }));
+    }
+  };
+
+  const renderVisibilityIcon = () => {
+    if (memo.visibility === 'PUBLIC') {
+      return <Globe size={12} color={colors.subtleForeground} />;
+    }
+    if (memo.visibility === 'PROTECTED') {
+      return <Users size={12} color={colors.subtleForeground} />;
+    }
+    return <Lock size={12} color={colors.subtleForeground} />;
+  };
+
+  const openUrlNow = async (safeUrl) => {
+    try {
+      await Linking.openURL(safeUrl);
+    } catch (err) {
+      console.warn('[MemoCard] Link konnte nicht geöffnet werden:', safeUrl, err);
+      Alert.alert(
+        t('card.openLinkTitle'),
+        safeUrl
+      );
+    }
+  };
+
+  const handleOpenLink = async (rawUrl) => {
+    const safeUrl = normalizeClickableUrl(rawUrl);
+    if (!safeUrl) return;
+
+    if (linkTapBehavior === 'ask') {
+      Alert.alert(t('card.openLinkTitle'), safeUrl, [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('common.copy'),
+          onPress: async () => {
+            try {
+              await Clipboard.setStringAsync(safeUrl);
+            } catch (_e) {
+              // ignore
+            }
+          },
+        },
+        { text: t('card.openInBrowser'), onPress: () => openUrlNow(safeUrl) },
+      ]);
+      return;
+    }
+
+    await openUrlNow(safeUrl);
+  };
+
+  // Content formatting: clickable links (URLs, domains, Markdown, mailto, tel), #tags, and preview cards
+  const renderContent = (text) => {
+    if (!text) return null;
+    const safeText = typeof text === 'string' ? text : String(text || '');
+    const lines = safeText.split('\n');
+    const standaloneUrls = new Set();
+
+    const renderedLines = lines.map((line, lIdx) => {
+      const tokens = parseMemoLineTokens(line);
+      const renderedLine = (
+        <Text
+          key={`l-${lIdx}`}
+          className="text-base leading-relaxed mb-0.5"
+          style={{
+            color: colors.foreground,
+            fontFamily: monoFont,
+            fontSize: isTerminal ? 14.5 : 16,
+            lineHeight: isTerminal ? 22 : 24,
+            marginBottom: 2,
+          }}
+        >
+          {tokens.map((token, tIdx) => {
+            if (token.type === 'tag') {
+              return (
+                <Text
+                  key={`t-${tIdx}`}
+                  onPress={onTagPress ? () => onTagPress(token.tag) : undefined}
+                  style={{ color: colors.tag, fontWeight: '500' }}
+                >
+                  {token.displayText}
+                </Text>
+              );
+            }
+            if (token.type === 'link') {
+              return (
+                <Text
+                  key={`t-${tIdx}`}
+                  onPress={() => handleOpenLink(token.url)}
+                  accessibilityRole="link"
+                  style={{ color: colors.link, textDecorationLine: 'underline' }}
+                >
+                  {token.displayText}
+                </Text>
+              );
+            }
+            return token.value;
+          })}
+        </Text>
+      );
+
+      const standalone = extractStandaloneWebLink(line);
+      if (standalone && linkPreviewsEnabled) {
+        standaloneUrls.add(standalone.url);
+        return (
+          <LinkPreviewCard
+            key={`l-card-${lIdx}-${standalone.url}`}
+            url={standalone.url}
+            serverUrl={cleanServer}
+            accessToken={cleanToken}
+            onPress={handleOpenLink}
+            fallback={renderedLine}
+          />
+        );
+      }
+
+      return renderedLine;
+    });
+
+    if (!linkPreviewsEnabled) {
+      return renderedLines;
+    }
+
+    const inlinePreviewUrls = extractInlinePreviewUrls(
+      safeText,
+      standaloneUrls,
+      2
+    );
+
+    if (inlinePreviewUrls.length === 0) {
+      return renderedLines;
+    }
+
+    return (
+      <>
+        {renderedLines}
+        <View style={{ marginTop: 4, gap: 4 }}>
+          {inlinePreviewUrls.map((previewUrl) => (
+            <LinkPreviewCard
+              key={`inline-card-${previewUrl}`}
+              url={previewUrl}
+              serverUrl={cleanServer}
+              accessToken={cleanToken}
+              onPress={handleOpenLink}
+              fallback={null}
+            />
+          ))}
+        </View>
+      </>
+    );
+  };
+
+  // Anhänge rendern (Bilder, Videos, Dokumente)
+  const resources = extractMemoResources(memo);
+
+  const renderAttachments = () => {
+    if (!resources || resources.length === 0) return null;
+
+    const images = [];
+    const videos = [];
+    const files = [];
+
+    resources.forEach((res, index) => {
+      const type = classifyResourceType(res);
+      if (type === 'image') images.push({ res, index });
+      else if (type === 'video') videos.push({ res, index });
+      else files.push({ res, index });
+    });
+
+    return (
+      <View style={{ marginTop: 10, gap: 10 }}>
+        {/* 1. Bilder (Thumbnail / Grid mit Pressable & Vollbild-Modal) */}
+        {images.length > 0 && renderImageGallery(images)}
+
+        {/* 2. Videos (nativer Video-Player Fallback) */}
+        {videos.map(({ res, index }) => renderVideoPlayer(res, index))}
+
+        {/* 3. Sonstige Dateien (kompakte Dateikarte mit Download/Share) */}
+        {files.map(({ res, index }) => renderFileCard(res, index))}
+      </View>
+    );
+  };
+
+  const renderSingleImageItem = (res, index, customContainerStyle, customImageStyle) => {
+    const resKey = res.id || res.name || `img-${index}`;
+    const mediaSource = getMediaSource(res, cleanServer, cleanToken);
+    const cachedUri = cachedUris[resKey];
+    const isLoading = loadingImages[resKey];
+    const isFailed = failedImages[resKey];
+
+    // Dual-Authentifizierung: URL-Parameter (?openapiId=...&token=...) + Authorization Header
+    const fullImageUrl = cachedUri || mediaSource.uri || '';
+    const hasQueryParams = fullImageUrl.includes('openapiId=') || fullImageUrl.includes('token=');
+    const secureImageUrl =
+      cleanToken && !cachedUri && !hasQueryParams && (fullImageUrl.startsWith('http://') || fullImageUrl.startsWith('https://'))
+        ? `${fullImageUrl}${fullImageUrl.includes('?') ? '&' : '?'}openapiId=${cleanToken}&token=${cleanToken}`
+        : fullImageUrl;
+
+    const effectiveSource = {
+      uri: secureImageUrl,
+      headers: cleanToken && !cachedUri ? { Authorization: `Bearer ${cleanToken}` } : {},
+    };
+
+    // Feste Dimensionen garantieren: kein flex:1 in ScrollViews/FlatLists
+    const containerStyle = {
+      width: '100%',
+      height: 250,
+      overflow: 'hidden',
+      borderRadius: 8,
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+      ...customContainerStyle,
+    };
+
+    const imageStyle = {
+      width: '100%',
+      height: containerStyle.height || 250,
+      ...customImageStyle,
+    };
+
+    // Solange der Token noch geladen wird, Platzhalter anzeigen, um unauthentifizierte 401-Requests zu vermeiden
+    if (!cleanToken && !cachedUri) {
+      return (
+        <View
+          key={resKey}
+          style={[
+            containerStyle,
+            {
+              justifyContent: 'center',
+              alignItems: 'center',
+            },
+          ]}
+        >
+          <ActivityIndicator size="small" color={colors.link} />
+        </View>
+      );
+    }
+
+    if (isFailed) {
+      return (
+        <Pressable
+          key={resKey}
+          onPress={() => handleImageError(res, mediaSource, resKey)}
+          style={[
+            containerStyle,
+            {
+              justifyContent: 'center',
+              alignItems: 'center',
+              padding: 12,
+            },
+          ]}
+        >
+          <RefreshCw size={20} color={colors.warning} />
+          <Text
+            style={{
+              color: colors.mutedForeground,
+              fontSize: 11,
+              marginTop: 6,
+              textAlign: 'center',
+            }}
+          >
+            Tippen zum erneuten Laden
+          </Text>
+        </Pressable>
+      );
+    }
+
+    return (
+      <Pressable
+        key={resKey}
+        onPress={() => setSelectedImageSource(effectiveSource)}
+        style={({ pressed }) => [
+          containerStyle,
+          {
+            opacity: pressed ? 0.9 : 1,
+          },
+        ]}
+      >
+        <Image
+          key={`${effectiveSource.uri}-${cleanToken ? cleanToken.slice(-8) : 'none'}`}
+          source={effectiveSource}
+          style={imageStyle}
+          contentFit="cover"
+          transition={200}
+          pointerEvents="none"
+          onError={(e) => {
+            console.warn(
+              '[MemoCard] Fehler beim Laden des Bildes:',
+              effectiveSource.uri,
+              e?.error || e?.nativeEvent?.error
+            );
+            handleImageError(res, mediaSource, resKey);
+          }}
+        />
+        {isLoading && (
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: 'rgba(24,24,27,0.6)',
+              justifyContent: 'center',
+              alignItems: 'center',
+            }}
+          >
+            <ActivityIndicator size="small" color={colors.link} />
+          </View>
+        )}
+      </Pressable>
+    );
+  };
+
+  const renderImageGallery = (images) => {
+    if (images.length === 1) {
+      return renderSingleImageItem(
+        images[0].res,
+        0,
+        { width: '100%', height: 250, borderRadius: 8 },
+        { width: '100%', height: 250 }
+      );
+    }
+
+    if (images.length === 2) {
+      return (
+        <View style={{ flexDirection: 'row', gap: 8, width: '100%' }}>
+          {images.map(({ res, index }) =>
+            renderSingleImageItem(
+              res,
+              index,
+              { width: '48.5%', height: 160, borderRadius: 8 },
+              { width: '100%', height: 160 }
+            )
+          )}
+        </View>
+      );
+    }
+
+    return (
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, width: '100%' }}>
+        {images.map(({ res, index }) =>
+          renderSingleImageItem(
+            res,
+            index,
+            { width: '48.5%', height: 130, borderRadius: 8 },
+            { width: '100%', height: 130 }
+          )
+        )}
+      </View>
+    );
+  };
+
+  // Temporärer Fallback bis zum nächsten APK-Build (verhindert "Cannot find native module 'ExponentAV'")
+  const renderVideoPlayer = (res, index) => {
+    const resKey = res.id || res.name || `vid-${index}`;
+    const isDownloading = downloadingResId === resKey;
+    const fileName = res.filename || res.name || t('card.videoDefaultName');
+    const sizeText = formatFileSize(Number(res.size));
+
+    return (
+      <View
+        key={resKey}
+        style={{
+          backgroundColor: colors.background,
+          borderColor: colors.border,
+          borderWidth: 1,
+          borderRadius: 12,
+          paddingVertical: 10,
+          paddingHorizontal: 12,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            flex: 1,
+            marginRight: 10,
+          }}
+        >
+          <View
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 10,
+              backgroundColor: colors.card,
+              borderWidth: 1,
+              borderColor: colors.border,
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginRight: 10,
+            }}
+          >
+            <Play size={18} color="#0ea5e9" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="middle"
+              style={{ color: colors.foreground, fontSize: 13, fontWeight: '500' }}
+            >
+              {fileName}
+            </Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                marginTop: 2,
+                gap: 6,
+              }}
+            >
+              <Text
+                style={{
+                  color: colors.warning,
+                  fontSize: 10,
+                  fontWeight: '500',
+                }}
+              >
+                {t('card.videoFallback')}
+              </Text>
+              {sizeText ? (
+                <>
+                  <Text style={{ color: colors.subtleForeground, fontSize: 10 }}>•</Text>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
+                    {sizeText}
+                  </Text>
+                </>
+              ) : null}
+            </View>
+          </View>
+        </View>
+
+        <TouchableOpacity
+          onPress={() => handleDownloadAndShare(res)}
+          disabled={isDownloading}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          style={{
+            width: 36,
+            height: 36,
+            borderRadius: 10,
+            backgroundColor: colors.card,
+            borderWidth: 1,
+            borderColor: colors.border,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {isDownloading ? (
+            <ActivityIndicator size="small" color="#0ea5e9" />
+          ) : (
+            <Download size={16} color={colors.mutedForeground} />
+          )}
+        </TouchableOpacity>
+      </View>
+    );
+  };
+
+  const renderFileCard = (res, index) => {
+    const resKey = res.id || res.name || `file-${index}`;
+    const isDownloading = downloadingResId === resKey;
+    const fileName = res.filename || res.name || 'Dokument';
+    const sizeText = formatFileSize(Number(res.size));
+
+    return (
+      <View
+        key={resKey}
+        style={{
+          backgroundColor: colors.background,
+          borderColor: colors.border,
+          borderWidth: 1,
+          borderRadius: 12,
+          paddingVertical: 10,
+          paddingHorizontal: 12,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            flex: 1,
+            marginRight: 10,
+          }}
+        >
+          <View
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 10,
+              backgroundColor: colors.card,
+              borderWidth: 1,
+              borderColor: colors.border,
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginRight: 10,
+            }}
+          >
+            <FileText size={18} color={colors.link} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="middle"
+              style={{ color: colors.foreground, fontSize: 13, fontWeight: '500' }}
+            >
+              {fileName}
+            </Text>
+            {sizeText ? (
+              <Text style={{ color: colors.mutedForeground, fontSize: 11, marginTop: 2 }}>
+                {sizeText}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+
+        <TouchableOpacity
+          onPress={() => handleDownloadAndShare(res)}
+          disabled={isDownloading}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          style={{
+            width: 36,
+            height: 36,
+            borderRadius: 10,
+            backgroundColor: colors.card,
+            borderWidth: 1,
+            borderColor: colors.border,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {isDownloading ? (
+            <ActivityIndicator size="small" color={colors.link} />
+          ) : (
+            <Download size={16} color={colors.mutedForeground} />
+          )}
+        </TouchableOpacity>
+      </View>
+    );
+  };
+
+  const displayName = memo.creatorName || username;
+
+  return (
+    <View
+      style={{
+        backgroundColor: isEditing ? colors.cardEditing : colors.card,
+        borderColor: isEditing
+          ? colors.primaryBorderStrong
+          : isTerminal
+          ? colors.border
+          : colors.borderSoft,
+        borderWidth: isEditing ? 1.5 : 1,
+        borderRadius: cardRadius,
+        padding: 16,
+        marginBottom: 14,
+      }}
+    >
+      {/* Card Header: Avatar + User + Relative Time + ... Menu */}
+      <View className="flex-row items-center justify-between mb-3">
+        <View
+          style={{ gap: 12, flex: 1, marginRight: 8 }}
+          className="flex-row items-center"
+        >
+          <UserAvatar
+            avatarUrl={memo.creatorAvatarUrl || avatarUrl}
+            name={displayName}
+            size={32}
+            accessToken={cleanToken}
+          />
+          <View style={{ flex: 1 }}>
+            <Text
+              numberOfLines={1}
+              style={{ color: colors.foreground, fontFamily: monoFont }}
+              className="text-sm font-semibold"
+            >
+              {isTerminal && terminal && (
+                <Text style={{ color: colors.primary }}>{terminal.cardPrefix}</Text>
+              )}
+              {displayName}
+            </Text>
+            <View style={{ gap: 6 }} className="flex-row items-center">
+              <Text
+                style={{ color: colors.mutedForeground, fontFamily: monoFont }}
+                className="text-xs"
+              >
+                {isTerminal ? `[${relativeTime}]` : relativeTime}
+              </Text>
+              <Text style={{ color: colors.subtleForeground }} className="text-xs">•</Text>
+              {renderVisibilityIcon()}
+              {memo.isPendingSync && (
+                <View
+                  style={{
+                    backgroundColor: colors.warningSoft,
+                    borderColor: colors.warningBorder,
+                    borderWidth: 1,
+                    borderRadius: 999,
+                  }}
+                  className="flex-row items-center ml-1.5 px-2 py-0.5"
+                >
+                  <Clock size={10} color={colors.warning} />
+                  <Text style={{ color: colors.warning }} className="text-[10px] font-medium ml-1">
+                    {t('card.pendingSync')}
+                  </Text>
+                </View>
+              )}
+            </View>
+          </View>
+        </View>
+
+        {/* Top-right actions: Save (when editing) + Pencil + 3-Dots Menu */}
+        <View style={{ gap: 6 }} className="flex-row items-center">
+          {isEditing && (
+            <TouchableOpacity
+              onPress={handleSaveEdit}
+              disabled={isSavingEdit}
+              activeOpacity={0.8}
+              style={{
+                backgroundColor: colors.primary,
+                borderRadius: 999,
+                paddingHorizontal: 12,
+                paddingVertical: 5,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+              }}
+            >
+              {isSavingEdit ? (
+                <ActivityIndicator size="small" color={colors.primaryForeground} />
+              ) : (
+                <>
+                  <Check size={13} color={colors.primaryForeground} />
+                  <Text
+                    style={{
+                      color: colors.primaryForeground,
+                      fontSize: 12,
+                      fontWeight: '700',
+                    }}
+                  >
+                    {t('common.save')}
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+          )}
+          {!isEditing && copied && (
+            <View style={{ gap: 4 }} className="flex-row items-center mr-1">
+              <Check size={14} color={colors.primary} />
+              <Text style={{ color: colors.primary }} className="text-[11px]">{t('common.copied')}</Text>
+            </View>
+          )}
+          {onUpdate && !memo.isPendingSync && (
+            <TouchableOpacity
+              onPress={handleToggleEdit}
+              disabled={isSavingEdit}
+              hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+              accessibilityLabel={
+                isEditing ? t('card.editCancelLabel') : t('card.editLabel')
+              }
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 8,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: isEditing
+                  ? colors.primarySoftStrong
+                  : 'transparent',
+                borderColor: isEditing
+                  ? colors.primaryBorderStrong
+                  : 'transparent',
+                borderWidth: isEditing ? 1 : 0,
+              }}
+            >
+              <Pencil size={15} color={isEditing ? colors.tag : colors.mutedForeground} />
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            onPress={() => setShowMenu(true)}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            className="w-7 h-7 rounded-lg items-center justify-center"
+          >
+            <MoreHorizontal size={18} color={colors.mutedForeground} />
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Card Body: Inline Edit Mode or Formatted Content */}
+      <View className="pt-0.5">
+        {isEditing ? (
+          <TextInput
+            value={editContent}
+            onChangeText={setEditContent}
+            multiline
+            autoFocus
+            editable={!isSavingEdit}
+            placeholder={t('card.editPlaceholder')}
+            placeholderTextColor={colors.subtleForeground}
+            textAlignVertical="top"
+            style={{
+              backgroundColor: colors.background,
+              borderColor: colors.inputBorder,
+              borderWidth: 1,
+              borderRadius: isTerminal ? 8 : 14,
+              padding: 12,
+              minHeight: 92,
+              color: colors.foreground,
+              fontFamily: monoFont,
+              fontSize: isTerminal ? 14 : 15,
+              lineHeight: 22,
+            }}
+          />
+        ) : (
+          renderContent(memo.content)
+        )}
+      </View>
+
+      {/* Card Attachments: Bilder, Videos, Dateien */}
+      {renderAttachments()}
+
+      {/* Vollbild-Bildbetrachter Modal: wird nur gerendert wenn aktiv */}
+      {Boolean(selectedImageSource && selectedImageSource.uri) && (
+        <Modal
+          visible={true}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={() => setSelectedImageSource(null)}
+        >
+          <Pressable
+            onPress={() => setSelectedImageSource(null)}
+            style={{
+              flex: 1,
+              backgroundColor: '#000000',
+              justifyContent: 'center',
+              alignItems: 'center',
+            }}
+          >
+            {/* Schließen Button */}
+            <TouchableOpacity
+              onPress={() => setSelectedImageSource(null)}
+              hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}
+              style={{
+                position: 'absolute',
+                top: 50,
+                right: 20,
+                zIndex: 20,
+                width: 40,
+                height: 40,
+                backgroundColor: colors.card,
+                borderRadius: 20,
+                borderWidth: 1,
+                borderColor: colors.border,
+                justifyContent: 'center',
+                alignItems: 'center',
+              }}
+            >
+              <X size={20} color={colors.foreground} />
+            </TouchableOpacity>
+
+            {selectedImageSource && (
+              <Image
+                source={selectedImageSource}
+                style={{ width: '96%', height: '85%' }}
+                contentFit="contain"
+                transition={200}
+              />
+            )}
+          </Pressable>
+        </Modal>
+      )}
+
+      {/* Actions Modal: wird nur gerendert wenn Menü geöffnet ist */}
+      {showMenu && (
+        <Modal
+          visible={true}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowMenu(false)}
+        >
+        <TouchableOpacity
+          className="flex-1 bg-black/60 items-center justify-center px-6"
+          activeOpacity={1}
+          onPress={() => setShowMenu(false)}
+        >
+          <View
+            style={{
+              backgroundColor: colors.popover,
+              borderColor: colors.inputBorder,
+              borderWidth: 1,
+              borderRadius: 22,
+            }}
+            className="w-full max-w-xs p-2.5 shadow-2xl"
+          >
+            {/* Copy */}
+            <TouchableOpacity
+              onPress={handleCopy}
+              style={{ gap: 12 }}
+              className="flex-row items-center p-3 rounded-xl"
+            >
+              <Copy size={17} color={colors.foreground} />
+              <Text style={{ color: colors.foreground }} className="text-sm font-medium">
+                {t('card.copyMenu')}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Archive */}
+            <TouchableOpacity
+              onPress={handleArchive}
+              style={{ gap: 12 }}
+              className="flex-row items-center p-3 rounded-xl"
+            >
+              <Archive size={17} color={colors.mutedForeground} />
+              <Text style={{ color: colors.mutedForeground }} className="text-sm font-medium">
+                {t('card.archiveMenu')}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Delete */}
+            <TouchableOpacity
+              onPress={handleDelete}
+              style={{ gap: 12 }}
+              className="flex-row items-center p-3 rounded-xl active:bg-red-950/40"
+            >
+              <Trash2 size={17} color={colors.destructive} />
+              <Text style={{ color: colors.destructive }} className="text-sm font-medium">
+                {t('card.deleteMenu')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+      )}
+    </View>
+  );
+}

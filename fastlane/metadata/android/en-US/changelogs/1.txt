@@ -1,0 +1,5 @@
+- Initial public release v1.0.0
+- 14 themes including 12 IT, Sysadmin, DevOps, Cyber & Retro terminal themes
+- Bilingual English (default) & German UI switcher
+- Homelab-first private Root CA support & optional 1-tap WireGuard VPN toggle
+- Dual-API support for Memos v0.24 & 26.x, offline outbox, tag tools & Markdown/JSON export

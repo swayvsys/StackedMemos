@@ -1,0 +1,5 @@
+- Erstes öffentliches Release v1.0.0
+- 14 Themes inkl. 12 IT-, Sysadmin-, DevOps-, Cyber- & Retro-Terminal-Themes
+- Zweisprachige Oberfläche: Englisch (Standard) & Deutsch live umschaltbar
+- Eigene Root-CAs & optionaler 1-Tap WireGuard-VPN-Schalter
+- Dual-API für Memos v0.24 & 26.x, Offline-Outbox, Tag-Tools & Markdown-/JSON-Export
