@@ -26,7 +26,6 @@ import {
   Clock,
   FileText,
   Download,
-  Play,
   X,
   RefreshCw,
   ChevronLeft,
@@ -50,6 +49,7 @@ import {
   extractInlinePreviewUrls,
 } from '../utils/linkParser';
 import LinkPreviewCard from './LinkPreviewCard';
+import InlineVideoPlayer from './InlineVideoPlayer';
 import { useTheme } from '../theme/ThemeContext';
 import { useI18n } from '../i18n/I18nContext';
 
@@ -735,110 +735,21 @@ export default function MemoCard({
     );
   };
 
-  // Temporärer Fallback bis zum nächsten APK-Build (verhindert "Cannot find native module 'ExponentAV'")
+  // Inline video player (lazy-mounts expo-video when tapped to avoid FlatList codec pressure)
   const renderVideoPlayer = (res, index) => {
     const resKey = res.id || res.name || `vid-${index}`;
     const isDownloading = downloadingResId === resKey;
-    const fileName = res.filename || res.name || t('card.videoDefaultName');
-    const sizeText = formatFileSize(Number(res.size));
 
     return (
-      <View
+      <InlineVideoPlayer
         key={resKey}
-        style={{
-          backgroundColor: colors.background,
-          borderColor: colors.border,
-          borderWidth: 1,
-          borderRadius: 12,
-          paddingVertical: 10,
-          paddingHorizontal: 12,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            flex: 1,
-            marginRight: 10,
-          }}
-        >
-          <View
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 10,
-              backgroundColor: colors.card,
-              borderWidth: 1,
-              borderColor: colors.border,
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginRight: 10,
-            }}
-          >
-            <Play size={18} color="#0ea5e9" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text
-              numberOfLines={1}
-              ellipsizeMode="middle"
-              style={{ color: colors.foreground, fontSize: 13, fontWeight: '500' }}
-            >
-              {fileName}
-            </Text>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                marginTop: 2,
-                gap: 6,
-              }}
-            >
-              <Text
-                style={{
-                  color: colors.warning,
-                  fontSize: 10,
-                  fontWeight: '500',
-                }}
-              >
-                {t('card.videoFallback')}
-              </Text>
-              {sizeText ? (
-                <>
-                  <Text style={{ color: colors.subtleForeground, fontSize: 10 }}>•</Text>
-                  <Text style={{ color: colors.mutedForeground, fontSize: 10 }}>
-                    {sizeText}
-                  </Text>
-                </>
-              ) : null}
-            </View>
-          </View>
-        </View>
-
-        <TouchableOpacity
-          onPress={() => handleDownloadAndShare(res)}
-          disabled={isDownloading}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: 10,
-            backgroundColor: colors.card,
-            borderWidth: 1,
-            borderColor: colors.border,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {isDownloading ? (
-            <ActivityIndicator size="small" color="#0ea5e9" />
-          ) : (
-            <Download size={16} color={colors.mutedForeground} />
-          )}
-        </TouchableOpacity>
-      </View>
+        resource={res}
+        serverUrl={cleanServer}
+        accessToken={cleanToken}
+        width={galleryWidth}
+        isDownloading={isDownloading}
+        onDownload={() => handleDownloadAndShare(res)}
+      />
     );
   };
 
@@ -849,8 +760,13 @@ export default function MemoCard({
     const sizeText = formatFileSize(Number(res.size));
 
     return (
-      <View
+      <TouchableOpacity
         key={resKey}
+        onPress={() => handleDownloadAndShare(res)}
+        disabled={isDownloading}
+        activeOpacity={0.75}
+        accessibilityRole="button"
+        accessibilityLabel={fileName}
         style={{
           backgroundColor: colors.background,
           borderColor: colors.border,
@@ -868,6 +784,7 @@ export default function MemoCard({
             flexDirection: 'row',
             alignItems: 'center',
             flex: 1,
+            minWidth: 0,
             marginRight: 10,
           }}
         >
@@ -886,7 +803,7 @@ export default function MemoCard({
           >
             <FileText size={18} color={colors.link} />
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text
               numberOfLines={1}
               ellipsizeMode="middle"
@@ -902,10 +819,7 @@ export default function MemoCard({
           </View>
         </View>
 
-        <TouchableOpacity
-          onPress={() => handleDownloadAndShare(res)}
-          disabled={isDownloading}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        <View
           style={{
             width: 36,
             height: 36,
@@ -922,8 +836,8 @@ export default function MemoCard({
           ) : (
             <Download size={16} color={colors.mutedForeground} />
           )}
-        </TouchableOpacity>
-      </View>
+        </View>
+      </TouchableOpacity>
     );
   };
 

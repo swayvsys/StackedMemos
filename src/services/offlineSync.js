@@ -32,13 +32,28 @@ export function isLikelyOfflineError(err, status) {
   return (
     message.includes('network request failed') ||
     message.includes('failed to fetch') ||
+    message.includes('fetch failed') ||
     message.includes('network error') ||
+    message.includes('unknownhostexception') ||
+    message.includes('unable to resolve host') ||
+    message.includes('no address associated with hostname') ||
+    message.includes('connectexception') ||
+    message.includes('failed to connect') ||
+    message.includes('sockettimeoutexception') ||
+    message.includes('socketexception') ||
+    message.includes('noroutetohostexception') ||
+    message.includes('network is unreachable') ||
+    message.includes('timed out') ||
     message.includes('timeout') ||
     message.includes('zeitüberschreitung') ||
     message.includes('aborted') ||
     message.includes('econnrefused') ||
+    message.includes('econnreset') ||
+    message.includes('enetunreach') ||
+    message.includes('etimedout') ||
     message.includes('enotfound') ||
     message.includes('ehostunreach') ||
+    message.includes('eai_again') ||
     message.includes('internet') ||
     message.includes('offline') ||
     message.includes('connection')

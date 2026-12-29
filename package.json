@@ -22,6 +22,7 @@
     "expo-share-intent": "^9.0.0",
     "expo-sharing": "~58.0.25",
     "expo-status-bar": "~58.0.6",
+    "expo-video": "~58.0.14",
     "lucide-react-native": "^1.55.0",
     "nativewind": "^4.2.7",
     "react": "19.3.0",

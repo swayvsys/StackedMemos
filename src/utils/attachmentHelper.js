@@ -809,7 +809,8 @@ export async function downloadAndShareFile({ resource, baseUrl = '', token = '' 
 
   const fileName = sanitizeFileName(resource.filename || resource.name, mediaSource.uri);
   const cacheDir = fs.cacheDirectory || `${fs.documentDirectory || ''}cache/`;
-  const localUri = `${cacheDir}${Date.now()}_${fileName}`;
+  const safeCacheName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const localUri = `${cacheDir}${Date.now()}_${safeCacheName}`;
 
   if (typeof fs.downloadAsync === 'function') {
     const downloadResult = await fs.downloadAsync(mediaSource.uri, localUri, {
@@ -839,6 +840,29 @@ export async function downloadAndShareFile({ resource, baseUrl = '', token = '' 
 }
 
 /**
+ * Builds a collision-resistant, ASCII-safe cache file path for downloaded media previews.
+ * @param {object} resource
+ * @param {string} [mediaUri]
+ * @param {string} [cacheDir]
+ * @param {string} [prefixTag]
+ * @returns {string}
+ */
+export function buildSafeMediaCachePath(
+  resource,
+  mediaUri = '',
+  cacheDir = '',
+  prefixTag = 'media'
+) {
+  const safeTag = String(prefixTag || 'media').replace(/[^a-zA-Z0-9_-]/g, '') || 'media';
+  const rawUid = String(resource?.name || resource?.id || '');
+  const safeUid = rawUid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);
+  const rawFile = sanitizeFileName(resource?.filename || resource?.name, mediaUri);
+  const safeFile = rawFile.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const prefix = safeUid ? `${safeTag}_${safeUid}_` : `${safeTag}_`;
+  return `${cacheDir}${prefix}${safeFile}`;
+}
+
+/**
  * Builds a collision-resistant, ASCII-safe cache file path for downloaded image previews.
  * @param {object} resource
  * @param {string} [mediaUri]
@@ -846,12 +870,52 @@ export async function downloadAndShareFile({ resource, baseUrl = '', token = '' 
  * @returns {string}
  */
 export function buildSafeImageCachePath(resource, mediaUri = '', cacheDir = '') {
-  const rawUid = String(resource?.name || resource?.id || '');
-  const safeUid = rawUid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);
-  const rawFile = sanitizeFileName(resource?.filename || resource?.name, mediaUri);
-  const safeFile = rawFile.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const prefix = safeUid ? `img_${safeUid}_` : 'img_';
-  return `${cacheDir}${prefix}${safeFile}`;
+  return buildSafeMediaCachePath(resource, mediaUri, cacheDir, 'img');
+}
+
+/**
+ * Downloads an authenticated media file (video/audio/document) into app cache,
+ * skipping the download if a non-empty cached copy already exists.
+ * @param {object} params
+ * @param {object} params.resource
+ * @param {string} [params.baseUrl]
+ * @param {string} [params.token]
+ * @returns {Promise<string>} Local file URI
+ */
+export async function downloadMediaToCache({ resource, baseUrl = '', token = '' }) {
+  const fs = getFileSystem();
+  if (!fs) throw new Error('Dateisystem-Modul nicht verfügbar.');
+
+  const mediaSource = getMediaSource(resource, baseUrl, token);
+  if (!mediaSource.uri) throw new Error('Ungültige URI für Medium.');
+
+  const cacheDir = fs.cacheDirectory || `${fs.documentDirectory || ''}cache/`;
+  const localUri = buildSafeMediaCachePath(resource, mediaSource.uri, cacheDir, 'media');
+
+  if (typeof fs.getInfoAsync === 'function') {
+    try {
+      const info = await fs.getInfoAsync(localUri);
+      if (info && info.exists && typeof info.size === 'number' && info.size > 0) {
+        return localUri;
+      }
+    } catch (_e) {
+      // Proceed to download
+    }
+  }
+
+  if (typeof fs.downloadAsync === 'function') {
+    const downloadResult = await fs.downloadAsync(mediaSource.uri, localUri, {
+      headers: mediaSource.headers,
+    });
+
+    if (downloadResult && downloadResult.status && downloadResult.status >= 400) {
+      throw new Error(`Download fehlgeschlagen (HTTP ${downloadResult.status})`);
+    }
+
+    return downloadResult?.uri || localUri;
+  }
+
+  return mediaSource.uri;
 }
 
 /**

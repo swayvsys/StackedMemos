@@ -72,6 +72,7 @@ async function runTests() {
     extractMemoResources,
     getResourceUrl,
     buildSafeImageCachePath,
+    buildSafeMediaCachePath,
   } = await loadModule('../src/utils/attachmentHelper.js');
   const { isLikelyOfflineError, flushOfflineQueue } = await loadModule(
     '../src/services/offlineSync.js'
@@ -202,6 +203,25 @@ async function runTests() {
 
   test('isLikelyOfflineError distinguishes offline vs auth/validation errors', () => {
     assert.equal(isLikelyOfflineError(new TypeError('Network request failed')), true);
+    assert.equal(
+      isLikelyOfflineError(
+        new Error(
+          'fetch failed: java.net.UnknownHostException: Unable to resolve host "memos.example.com": No address associated with hostname'
+        )
+      ),
+      true
+    );
+    assert.equal(
+      isLikelyOfflineError(
+        new Error('java.net.ConnectException: Failed to connect to memos.example.com/10.0.0.5:443')
+      ),
+      true
+    );
+    assert.equal(
+      isLikelyOfflineError(new Error('java.net.SocketTimeoutException: failed to connect')),
+      true
+    );
+    assert.equal(isLikelyOfflineError(new Error('Network is unreachable')), true);
     const abortErr = new Error('Aborted');
     abortErr.name = 'AbortError';
     assert.equal(isLikelyOfflineError(abortErr), true);
@@ -214,6 +234,7 @@ async function runTests() {
     assert.equal(isLikelyOfflineError(null, 400), false);
     assert.equal(isLikelyOfflineError(null, 422), false);
     assert.equal(isLikelyOfflineError(new Error('HTTP 401 Unauthorized'), 401), false);
+    assert.equal(isLikelyOfflineError(new Error('Unexpected token < in JSON')), false);
   });
 
   test('flushOfflineQueue uploads FIFO, removes uploaded items, and cleans up files', async () => {
@@ -797,6 +818,78 @@ async function runTests() {
     assert.ok(path2.startsWith('file:///cache/img_'));
     assert.ok(!/[\s()]/.test(path1), `Expected ASCII-safe path without spaces/parens: ${path1}`);
     assert.ok(!/[\s()]/.test(path2), `Expected ASCII-safe path without spaces/parens: ${path2}`);
+  });
+
+  test('detectApiCapabilities does not cache fallback when offline and detects /api after reconnect', async () => {
+    clearApiCapabilitiesCache();
+    const serverUrl = 'https://reconnect-test.example.com';
+
+    const offlineCaps = await detectApiCapabilities(serverUrl, {
+      fetchImpl: async () => {
+        throw new Error(
+          'fetch failed: java.net.UnknownHostException: Unable to resolve host "reconnect-test.example.com": No address associated with hostname'
+        );
+      },
+    });
+    assert.equal(offlineCaps.apiPrefix, '/api/v1');
+
+    const onlineCaps = await detectApiCapabilities(serverUrl, {
+      fetchImpl: async (url) => {
+        if (url.endsWith('/api/instance/profile')) {
+          return {
+            status: 200,
+            headers: { get: () => 'application/json; charset=utf-8' },
+            json: async () => ({ version: '26.11.3' }),
+          };
+        }
+        return { status: 404, headers: { get: () => 'text/plain' }, json: async () => ({}) };
+      },
+    });
+    assert.equal(onlineCaps.apiPrefix, '/api');
+    assert.equal(onlineCaps.attachmentKind, 'attachments');
+    assert.equal(onlineCaps.version, '26.11.3');
+  });
+
+  test('card.videoFallback copy does not reference obsolete app update notice', async () => {
+    const { TRANSLATIONS } = await loadModule('../src/i18n/translations.js');
+    assert.ok(!TRANSLATIONS.en['card.videoFallback'].toLowerCase().includes('app update'));
+    assert.ok(!TRANSLATIONS.de['card.videoFallback'].toLowerCase().includes('app-update'));
+    assert.ok(!TRANSLATIONS.de['card.videoFallback'].toLowerCase().includes('app update'));
+  });
+
+  test('buildSafeMediaCachePath produces distinct ASCII-safe media paths for mp4 files', () => {
+    const p1 = buildSafeMediaCachePath(
+      { name: 'attachments/vid1', filename: 'demo clip (1).mp4' },
+      'https://memos.example.com/file/attachments/vid1/demo%20clip%20(1).mp4',
+      'file:///cache/'
+    );
+    const p2 = buildSafeMediaCachePath(
+      { name: 'attachments/vid2', filename: 'demo clip (1).mp4' },
+      'https://memos.example.com/file/attachments/vid2/demo%20clip%20(1).mp4',
+      'file:///cache/'
+    );
+
+    assert.notEqual(p1, p2);
+    assert.ok(p1.startsWith('file:///cache/media_'));
+    assert.ok(p2.startsWith('file:///cache/media_'));
+    assert.ok(p1.endsWith('.mp4'));
+    assert.ok(!/[\s()]/.test(p1), `Expected ASCII-safe path without spaces/parens: ${p1}`);
+    assert.ok(!/[\s()]/.test(p2), `Expected ASCII-safe path without spaces/parens: ${p2}`);
+  });
+
+  test('InlineVideoPlayer lazy-mounts expo-video with explicit pixel dimensions and cache fallback', () => {
+    const fs = require('node:fs');
+    const playerPath = path.resolve(__dirname, '../src/components/InlineVideoPlayer.js');
+    const source = fs.readFileSync(playerPath, 'utf8');
+
+    assert.ok(source.includes('function ActiveVideoView'), 'InlineVideoPlayer must isolate player hook in ActiveVideoView');
+    assert.ok(source.includes('downloadMediaToCache'), 'InlineVideoPlayer must fall back to downloadMediaToCache');
+    assert.ok(source.includes('fullscreenOptions={{ enable: true }}'), 'InlineVideoPlayer must enable fullscreen controls');
+    assert.ok(source.includes('isExpanded && hasNativeExpoVideo'), 'InlineVideoPlayer must lazy-mount ActiveVideoView only when expanded');
+    assert.ok(
+      !/height:\s*['"]100%['"]/.test(source),
+      'InlineVideoPlayer must use explicit pixel heights instead of height: "100%"'
+    );
   });
 
   let passed = 0;

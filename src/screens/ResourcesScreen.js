@@ -9,6 +9,7 @@ import {
   RefreshControl,
   ActivityIndicator,
   Alert,
+  useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -30,6 +31,7 @@ import {
 } from '../utils/attachmentHelper';
 import { useTheme } from '../theme/ThemeContext';
 import { useI18n } from '../i18n/I18nContext';
+import InlineVideoPlayer from '../components/InlineVideoPlayer';
 
 export default function ResourcesScreen({
   memos = [],
@@ -40,6 +42,7 @@ export default function ResourcesScreen({
 }) {
   const { colors } = useTheme();
   const { t } = useI18n();
+  const { width: windowWidth } = useWindowDimensions();
   const [storedToken, setStoredToken] = useState('');
   const [storedServer, setStoredServer] = useState('');
   const [downloadingId, setDownloadingId] = useState(null);
@@ -246,6 +249,26 @@ export default function ResourcesScreen({
       );
     }
 
+    if (item.kind === 'video') {
+      return (
+        <Pressable
+          onPress={() => setSelectedItem(item)}
+          style={{
+            width: 48,
+            height: 48,
+            borderRadius: 10,
+            backgroundColor: colors.background,
+            borderWidth: 1,
+            borderColor: colors.border,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Play size={18} color={colors.primary} />
+        </Pressable>
+      );
+    }
+
     return (
       <View
         style={{
@@ -259,11 +282,7 @@ export default function ResourcesScreen({
           justifyContent: 'center',
         }}
       >
-        {item.kind === 'video' ? (
-          <Play size={18} color="#0ea5e9" />
-        ) : (
-          <FileText size={18} color={colors.link} />
-        )}
+        <FileText size={18} color={colors.link} />
       </View>
     );
   };
@@ -295,12 +314,19 @@ export default function ResourcesScreen({
               }}
               className="flex-row items-center justify-between p-3.5 mb-2.5"
             >
-              <View
-                style={{ gap: 12, flex: 1, marginRight: 10 }}
+              <TouchableOpacity
+                onPress={() => {
+                  if (item.kind === 'video' || item.kind === 'image') {
+                    setSelectedItem(item);
+                  }
+                }}
+                disabled={item.kind !== 'video' && item.kind !== 'image'}
+                activeOpacity={0.75}
+                style={{ gap: 12, flex: 1, minWidth: 0, marginRight: 10 }}
                 className="flex-row items-center"
               >
                 {renderThumbnail(item)}
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text
                     numberOfLines={1}
                     ellipsizeMode="middle"
@@ -314,7 +340,7 @@ export default function ResourcesScreen({
                     {item.memoSnippet ? item.memoSnippet : t('resources.noSnippet')}
                   </Text>
                 </View>
-              </View>
+              </TouchableOpacity>
 
               <TouchableOpacity
                 onPress={() => handleDownloadAndShare(item)}
@@ -441,14 +467,27 @@ export default function ResourcesScreen({
               </TouchableOpacity>
             </View>
 
-            {selectedItem && (
+            {selectedItem && selectedItem.kind === 'video' ? (
+              <Pressable onPress={(e) => e.stopPropagation?.()}>
+                <InlineVideoPlayer
+                  resource={selectedItem.resource}
+                  serverUrl={cleanServer}
+                  accessToken={cleanToken}
+                  width={Math.min(Math.floor((windowWidth || 360) - 32), 460)}
+                  autoPlay={true}
+                  isDownloading={downloadingId === selectedItem.id}
+                  onDownload={() => handleDownloadAndShare(selectedItem)}
+                  onClose={() => setSelectedItem(null)}
+                />
+              </Pressable>
+            ) : selectedItem ? (
               <Image
                 source={buildImageSource(selectedItem)}
                 style={{ width: '96%', height: '82%' }}
                 contentFit="contain"
                 transition={200}
               />
-            )}
+            ) : null}
           </Pressable>
         </Modal>
       )}

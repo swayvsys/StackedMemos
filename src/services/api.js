@@ -35,6 +35,7 @@ export async function detectApiCapabilities(serverUrl, { force = false, fetchImp
   }
 
   const doFetch = fetchImpl || fetchWithTimeout;
+  let receivedHttpResponse = false;
 
   // 1. Modern Memos (26.x+): GET /api/instance/profile
   try {
@@ -43,6 +44,9 @@ export async function detectApiCapabilities(serverUrl, { force = false, fetchImp
       { method: 'GET', headers: { Accept: 'application/json' } },
       5000
     );
+    if (res && typeof res.status === 'number') {
+      receivedHttpResponse = true;
+    }
     if (res && res.status === 200) {
       const contentType = res.headers?.get?.('content-type') || '';
       if (contentType.toLowerCase().includes('application/json')) {
@@ -70,6 +74,9 @@ export async function detectApiCapabilities(serverUrl, { force = false, fetchImp
       { method: 'GET', headers: { Accept: 'application/json' } },
       5000
     );
+    if (res && typeof res.status === 'number') {
+      receivedHttpResponse = true;
+    }
     if (res && res.status === 200) {
       const contentType = res.headers?.get?.('content-type') || '';
       if (contentType.toLowerCase().includes('application/json')) {
@@ -96,7 +103,9 @@ export async function detectApiCapabilities(serverUrl, { force = false, fetchImp
     version: '',
     detectedAt: Date.now(),
   };
-  apiCapabilitiesCache.set(baseUrl, fallback);
+  if (receivedHttpResponse) {
+    apiCapabilitiesCache.set(baseUrl, fallback);
+  }
   return fallback;
 }
 
