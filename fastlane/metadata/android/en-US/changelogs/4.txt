@@ -1,0 +1,4 @@
+- Added lazy-mounted inline video player (expo-video) with native controls, fullscreen, and authenticated cache fallback in feed and Resources
+- Fixed Android Offline Outbox failing to queue memos on DNS/socket errors (e.g. UnknownHostException when VPN/LAN is off)
+- Prevented offline API probes from caching a stale /api/v1 prefix before reconnecting to Memos 26.x
+- Cleaned up video and file attachment cards so file sizes never clip behind action buttons

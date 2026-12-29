@@ -1,0 +1,4 @@
+- Neuer Inline-Videoplayer (expo-video) mit Lazy-Mount, nativen Controls, Vollbild und automatischem Cache-Fallback im Feed und unter Ressourcen
+- Android-Offline-Outbox speichert Memos jetzt auch bei DNS-/Socket-Fehlern (z. B. UnknownHostException ohne VPN/LAN) sauber lokal
+- Offline-API-Prüfung verhindert veralteten /api/v1-Cache vor dem Reconnect zu Memos 26.x
+- Video- und Dateikarten aufgeräumt, damit Dateigrößen nicht mehr abgeschnitten werden
