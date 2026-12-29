@@ -1,0 +1,4 @@
+- Android-Layout-Bug in der Bild-Galerie behoben (Einzel- und Mehrfachbilder rendern jetzt sauber ohne gestreckte Karten)
+- Schnelleres Laden im Feed über Memos-Server-Thumbnails bei voller Auflösung in der Vollbild-Lightbox
+- Sichere, kollisionsfreie Cache-Dateinamen für den Bild-Download-Fallback
+- 1-Klick-Obtainium-Import-Badge in der README und erhöhter Gradle-JVM-Metaspace für stabile Builds

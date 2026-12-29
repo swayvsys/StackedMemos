@@ -1,0 +1,4 @@
+- Fixed Android image gallery layout bug where single and multi-image memos stretched cards and failed to render thumbnails
+- Faster grid loading using Memos server thumbnails with full-resolution lightbox view
+- Hardened offline/fallback image cache filenames against special characters and duplicates
+- Added 1-click Obtainium import badge and increased Gradle JVM metaspace for cleaner release builds
