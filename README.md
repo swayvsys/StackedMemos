@@ -36,17 +36,30 @@ Zero trackers. Zero proprietary SDKs. Built specifically for people who keep the
 - **Dual-API Compatibility** — Auto-detects modern Memos `26.x` (`/api/...`) and legacy `v0.24.x` (`/api/v1/...`).
 - **Offline Outbox & Auto-Sync** — Capture memos and attachments offline; queued items upload automatically when your server is reachable again.
 - **Full Mobile Workflow** — Android Share Intent receiver, camera/gallery/file attachments, inline memo editing, tag renaming/merging, Markdown & JSON export, link preview cards, Personal Access Token management, and live admin panels (Members, System, SSO).
-- **Lean FOSS Build** — Optimized `arm64-v8a` + R8 release APK (~29 MB) with no Firebase, analytics, or Google Play Services.
+- **Lean FOSS Builds** — ABI-split R8 release APKs (`arm64-v8a` ~29 MB, `armeabi-v7a` ~23 MB, `x86_64` ~31 MB) with no Firebase, analytics, or Google Play Services.
 
 ---
 
 ## Installation
 
-### 1. GitHub Releases / Obtainium *(recommended)*
-Download the latest signed APK from the [Releases](https://github.com/swayvsys/StackedMemos/releases) page, or add this repository directly to [Obtainium](https://github.com/ImranR98/Obtainium) for automatic updates.
+### 1. Obtainium *(recommended — automatic updates)*
 
-### 2. IzzyOnDroid / F-Droid
-- Fastlane store metadata (`fastlane/metadata/android/`) is included in this repository for IzzyOnDroid and F-Droid distribution.
+<p>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.swayvsys.stackedmemos%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fswayvsys%2FStackedMemos%22%2C%22author%22%3A%22swayvsys%22%2C%22name%22%3A%22StackedMemos%22%7D">
+    <img src="assets/badge_obtainium.png" width="180" alt="Get it on Obtainium" />
+  </a>
+</p>
+
+Tap the badge above on your Android device to import **StackedMemos** directly into [Obtainium](https://github.com/ImranR98/Obtainium) (automatically selects the matching ABI APK and delivers future GitHub release updates), or add `https://github.com/swayvsys/StackedMemos` manually inside Obtainium.
+
+### 2. Direct APK Download (GitHub Releases)
+Download the signed APK for your device architecture from the [Releases](https://github.com/swayvsys/StackedMemos/releases) page (SHA-256 checksums included in `SHA256SUMS.txt`):
+- **`arm64-v8a`** — modern Android smartphones & tablets *(most devices)*
+- **`armeabi-v7a`** — older 32-bit ARM devices
+- **`x86_64`** — Android emulators & Chromebooks
+
+### 3. F-Droid *(in preparation)*
+- Fastlane store metadata (`fastlane/metadata/android/en-US` and `de-DE`) is included in this repository for official F-Droid packaging.
 
 ---
 
@@ -74,7 +87,7 @@ cd android
 ./gradlew assembleRelease
 ```
 
-The release APK is generated at `android/app/build/outputs/apk/release/app-release.apk`.
+The ABI-split release APKs are generated at `android/app/build/outputs/apk/release/app-*-release.apk`.
 
 ---
 
