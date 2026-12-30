@@ -22,9 +22,20 @@ import {
   Terminal,
   Cpu,
   Globe,
+  Lock,
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useI18n } from '../../i18n/I18nContext';
+import {
+  getBiometricCapabilities,
+  authenticateWithBiometrics,
+} from '../../services/appLock';
+
+const APP_LOCK_TIMEOUT_OPTIONS = [
+  { seconds: 0, labelKey: 'appLock.timeoutImmediate' },
+  { seconds: 60, labelKey: 'appLock.timeout1m' },
+  { seconds: 300, labelKey: 'appLock.timeout5m' },
+];
 
 const SYNC_INTERVAL_OPTIONS = [
   {
@@ -64,12 +75,42 @@ export default function AppSettingsSubScreen({
   onChangeWireGuardEnabled,
   onChangeWireGuardTunnelName,
   onOpenWireGuardApp,
+  appLockSettings = { enabled: false, timeoutSeconds: 0 },
+  onChangeAppLockSettings,
 }) {
   const { themeId, setThemeId, themes, colors } = useTheme();
   const { language, setLanguage, languages, t } = useI18n();
   const [cacheCleared, setCacheCleared] = useState(false);
   const [tunnelDraft, setTunnelDraft] = useState(wireGuardTunnelName);
   const [tunnelSaved, setTunnelSaved] = useState(false);
+
+  const handleToggleAppLock = async (nextEnabled) => {
+    if (!onChangeAppLockSettings) return;
+    if (!nextEnabled) {
+      await onChangeAppLockSettings({ enabled: false });
+      return;
+    }
+    const caps = await getBiometricCapabilities();
+    if (!caps.supported && !caps.enrolled) {
+      Alert.alert(t('appLock.title'), t('appLock.unavailable'));
+      return;
+    }
+    const auth = await authenticateWithBiometrics({
+      promptMessage: t('appLock.promptMessage'),
+      cancelLabel: t('common.cancel'),
+      fallbackLabel: t('appLock.fallbackLabel'),
+    });
+    if (!auth.success) {
+      Alert.alert(
+        t('appLock.title'),
+        auth.error === 'not_enrolled'
+          ? t('appLock.notEnrolled')
+          : t('appLock.failed')
+      );
+      return;
+    }
+    await onChangeAppLockSettings({ enabled: true });
+  };
 
   const handleSaveTunnelName = () => {
     const cleaned = String(tunnelDraft || '').trim();
@@ -731,6 +772,76 @@ export default function AppSettingsSubScreen({
                 {t('appSettings.wgOpenApp')}
               </Text>
             </TouchableOpacity>
+          )}
+        </View>
+
+        {/* 3b. Biometric App Lock */}
+        <View
+          style={{
+            backgroundColor: colors.card,
+            borderColor: colors.border,
+            borderWidth: 1,
+          }}
+          className="rounded-2xl p-4 mb-4 shadow-sm"
+        >
+          <View className="flex-row items-center justify-between mb-2">
+            <View style={{ gap: 8 }} className="flex-row items-center flex-1 pr-2">
+              <Lock size={16} color={colors.primary} />
+              <Text style={{ color: colors.foreground }} className="text-sm font-bold">
+                {t('appLock.title')}
+              </Text>
+            </View>
+            <Switch
+              value={Boolean(appLockSettings?.enabled)}
+              onValueChange={handleToggleAppLock}
+              trackColor={{ false: colors.border, true: colors.primary }}
+              thumbColor={appLockSettings?.enabled ? colors.primaryForeground : colors.mutedForeground}
+            />
+          </View>
+          <Text style={{ color: colors.mutedForeground }} className="text-xs leading-5">
+            {t('appLock.desc')}
+          </Text>
+
+          {appLockSettings?.enabled && (
+            <View style={{ marginTop: 12 }}>
+              <Text
+                style={{ color: colors.mutedForeground, letterSpacing: 0.5 }}
+                className="text-[10px] font-bold uppercase mb-2"
+              >
+                {t('appLock.timeoutLabel')}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {APP_LOCK_TIMEOUT_OPTIONS.map((opt) => {
+                  const selected = Number(appLockSettings?.timeoutSeconds || 0) === opt.seconds;
+                  return (
+                    <TouchableOpacity
+                      key={`lock-timeout-${opt.seconds}`}
+                      onPress={() => onChangeAppLockSettings?.({ timeoutSeconds: opt.seconds })}
+                      activeOpacity={0.75}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 8,
+                        borderRadius: 10,
+                        alignItems: 'center',
+                        backgroundColor: selected ? colors.primarySoftStrong : colors.background,
+                        borderColor: selected ? colors.primary : colors.border,
+                        borderWidth: 1,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: selected ? colors.primary : colors.mutedForeground,
+                          fontSize: 12,
+                          fontWeight: selected ? '700' : '500',
+                        }}
+                      >
+                        {t(opt.labelKey)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
           )}
         </View>
 

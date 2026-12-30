@@ -40,6 +40,13 @@ export default function HomeScreen({
   editorSettings = {},
   selectedTag: externalSelectedTag,
   onChangeSelectedTag,
+  currentUserKeys = [],
+  onTogglePin,
+  onToggleReaction,
+  onOpenComments,
+  onOpenAdvancedEditor,
+  quickCaptureSignal = null,
+  onConsumeQuickCapture,
 }) {
   const { colors } = useTheme();
   const { t } = useI18n();
@@ -81,7 +88,118 @@ export default function HomeScreen({
     setSelectedTag((prev) =>
       prev && prev.toLowerCase() === tag.toLowerCase() ? null : tag
     );
-  }, []);
+  }, [setSelectedTag]);
+
+  const keyExtractor = useCallback(
+    (item, index) =>
+      String(item.name || item.id || `memo-${item.timestamp || index}`),
+    []
+  );
+
+  const renderItem = useCallback(
+    ({ item }) => (
+      <MemoCard
+        memo={item}
+        username={username}
+        avatarUrl={avatarUrl}
+        serverUrl={serverUrl}
+        accessToken={accessToken}
+        onDelete={onDeleteMemo}
+        onArchive={onArchiveMemo}
+        onUpdate={onUpdateMemo}
+        onTagPress={handleTagPress}
+        linkPreviewsEnabled={editorSettings?.linkPreviewsEnabled !== false}
+        linkTapBehavior={editorSettings?.linkTapBehavior || 'open'}
+        currentUserKeys={currentUserKeys}
+        onTogglePin={onTogglePin}
+        onToggleReaction={onToggleReaction}
+        onOpenComments={onOpenComments}
+        onOpenAdvancedEditor={onOpenAdvancedEditor}
+      />
+    ),
+    [
+      username,
+      avatarUrl,
+      serverUrl,
+      accessToken,
+      onDeleteMemo,
+      onArchiveMemo,
+      onUpdateMemo,
+      handleTagPress,
+      editorSettings?.linkPreviewsEnabled,
+      editorSettings?.linkTapBehavior,
+      currentUserKeys,
+      onTogglePin,
+      onToggleReaction,
+      onOpenComments,
+      onOpenAdvancedEditor,
+    ]
+  );
+
+  const listHeader = useMemo(
+    () => (
+      <View className="pt-3">
+        {/* Search, Calendar Strip, Quick Filters (Links/To-do/Code) & Tag Bar */}
+        <FilterBar
+          searchQuery={searchQuery}
+          onChangeSearch={setSearchQuery}
+          selectedDate={selectedDate}
+          onSelectDate={setSelectedDate}
+          selectedType={selectedType}
+          onSelectType={setSelectedType}
+          selectedTag={selectedTag}
+          onSelectTag={setSelectedTag}
+          onResetFilters={handleResetFilters}
+          stats={filterStats}
+          totalCount={memos.length}
+          filteredCount={filteredMemos.length}
+        />
+
+        {/* Top Editor Card matching Memos Web */}
+        <MemoEditor
+          baseUrl={serverUrl}
+          token={accessToken}
+          memos={memos}
+          setMemos={setMemos}
+          onSave={onCreateMemo}
+          onQueueOfflineMemo={onQueueOfflineMemo}
+          incomingDraft={incomingDraft}
+          onConsumeIncomingDraft={onConsumeIncomingDraft}
+          isSaving={isLoading && !isRefreshing}
+          disabled={!isConfigured}
+          defaultVisibility={editorSettings?.defaultVisibility || 'PRIVATE'}
+          autoListContinuation={editorSettings?.autoListContinuation !== false}
+          quickCaptureSignal={quickCaptureSignal}
+          onConsumeQuickCapture={onConsumeQuickCapture}
+        />
+      </View>
+    ),
+    [
+      searchQuery,
+      selectedDate,
+      selectedType,
+      selectedTag,
+      setSelectedTag,
+      handleResetFilters,
+      filterStats,
+      memos,
+      filteredMemos.length,
+      serverUrl,
+      accessToken,
+      setMemos,
+      onCreateMemo,
+      onQueueOfflineMemo,
+      incomingDraft,
+      onConsumeIncomingDraft,
+      isLoading,
+      isRefreshing,
+      isConfigured,
+      editorSettings?.defaultVisibility,
+      editorSettings?.autoListContinuation,
+      quickCaptureSignal,
+      onConsumeQuickCapture,
+    ]
+  );
 
   return (
     <KeyboardAvoidingView
@@ -92,60 +210,15 @@ export default function HomeScreen({
       <FlatList
         style={{ flex: 1 }}
         data={filteredMemos}
-        keyExtractor={(item, index) =>
-          String(item.name || item.id || `memo-${item.timestamp || index}`)
-        }
+        keyExtractor={keyExtractor}
         keyboardShouldPersistTaps="handled"
-        renderItem={({ item }) => (
-          <MemoCard
-            memo={item}
-            username={username}
-            avatarUrl={avatarUrl}
-            serverUrl={serverUrl}
-            accessToken={accessToken}
-            onDelete={onDeleteMemo}
-            onArchive={onArchiveMemo}
-            onUpdate={onUpdateMemo}
-            onTagPress={handleTagPress}
-            linkPreviewsEnabled={editorSettings?.linkPreviewsEnabled !== false}
-            linkTapBehavior={editorSettings?.linkTapBehavior || 'open'}
-          />
-        )}
-        ListHeaderComponent={
-          <View className="pt-3">
-            {/* Search, Calendar Strip, Quick Filters (Links/To-do/Code) & Tag Bar */}
-            <FilterBar
-              searchQuery={searchQuery}
-              onChangeSearch={setSearchQuery}
-              selectedDate={selectedDate}
-              onSelectDate={setSelectedDate}
-              selectedType={selectedType}
-              onSelectType={setSelectedType}
-              selectedTag={selectedTag}
-              onSelectTag={setSelectedTag}
-              onResetFilters={handleResetFilters}
-              stats={filterStats}
-              totalCount={memos.length}
-              filteredCount={filteredMemos.length}
-            />
-
-            {/* Top Editor Card matching Memos Web */}
-            <MemoEditor
-              baseUrl={serverUrl}
-              token={accessToken}
-              memos={memos}
-              setMemos={setMemos}
-              onSave={onCreateMemo}
-              onQueueOfflineMemo={onQueueOfflineMemo}
-              incomingDraft={incomingDraft}
-              onConsumeIncomingDraft={onConsumeIncomingDraft}
-              isSaving={isLoading && !isRefreshing}
-              disabled={!isConfigured}
-              defaultVisibility={editorSettings?.defaultVisibility || 'PRIVATE'}
-              autoListContinuation={editorSettings?.autoListContinuation !== false}
-            />
-          </View>
-        }
+        initialNumToRender={7}
+        maxToRenderPerBatch={5}
+        windowSize={5}
+        updateCellsBatchingPeriod={50}
+        removeClippedSubviews={Platform.OS === 'android'}
+        renderItem={renderItem}
+        ListHeaderComponent={listHeader}
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingBottom: 24,

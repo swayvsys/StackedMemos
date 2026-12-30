@@ -1,8 +1,18 @@
 import './global.css';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, ActivityIndicator, Alert, AppState } from 'react-native';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Modal,
+  ActivityIndicator,
+  Alert,
+  AppState,
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import * as Linking from 'expo-linking';
+import { Server, Check, X } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
@@ -29,11 +39,21 @@ import {
   removeOfflineMemo,
   offlineItemToDisplayMemo,
   sanitizeToken,
+  DEFAULT_APP_LOCK_SETTINGS,
+  loadAppLockSettings,
+  saveAppLockSettings,
+  loadServerProfiles,
+  upsertServerProfile,
+  setActiveServerProfile,
+  deleteServerProfile,
 } from './src/services/storage';
 import {
   deleteMemo,
   archiveMemo,
   updateMemo,
+  togglePinMemo,
+  upsertMemoReaction,
+  deleteMemoReaction,
   validateAuthentication,
   extractMemosFromResponse,
   normalizeMemo,
@@ -43,6 +63,8 @@ import {
   detectApiCapabilities,
   updateUserProfile,
 } from './src/services/api';
+import { shouldLockOnResume } from './src/services/appLock';
+import { parseQuickCaptureUrl } from './src/utils/quickCaptureHelper';
 import { renameTagInContent, removeTagInContent } from './src/utils/tagHelper';
 
 import { flushOfflineQueue } from './src/services/offlineSync';
@@ -59,6 +81,9 @@ import Header from './src/components/Header';
 import BottomTabBar from './src/components/BottomTabBar';
 import AnimatedScreenWrapper from './src/components/AnimatedScreenWrapper';
 import ShareIntentListener from './src/components/ShareIntentListener';
+import AppLockOverlay from './src/components/AppLockOverlay';
+import CommentsModal from './src/components/CommentsModal';
+import AdvancedMemoEditorModal from './src/components/AdvancedMemoEditorModal';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { I18nProvider, useI18n } from './src/i18n/I18nContext';
 
@@ -68,6 +93,33 @@ import ResourcesScreen from './src/screens/ResourcesScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import OnboardingScreen from './src/screens/OnboardingScreen';
+
+function computeMemosFingerprint(list) {
+  if (!Array.isArray(list)) return '';
+  return list
+    .map((m) => {
+      if (!m) return '';
+      const content = typeof m.content === 'string' ? m.content : '';
+      const rxLen = Array.isArray(m.reactions) ? m.reactions.length : 0;
+      const resLen = Array.isArray(m.resources) ? m.resources.length : 0;
+      const attLen = Array.isArray(m.attachments) ? m.attachments.length : 0;
+      return [
+        m.name || m.id || '',
+        m.updateTime || '',
+        content.length,
+        content.slice(0, 24),
+        content.slice(-24),
+        m.pinned ? 1 : 0,
+        m.rowStatus || '',
+        m.isPendingSync ? 1 : 0,
+        rxLen,
+        m.commentCount || 0,
+        resLen,
+        attLen,
+      ].join('|');
+    })
+    .join('\n');
+}
 
 export default function App() {
   return (
@@ -99,6 +151,20 @@ function AppContent() {
   const [homeSelectedTag, setHomeSelectedTag] = useState(null);
   const [settingsInitialSubScreen, setSettingsInitialSubScreen] = useState(null);
 
+  // App Lock state
+  const [appLockSettings, setAppLockSettings] = useState(DEFAULT_APP_LOCK_SETTINGS);
+  const [isAppLocked, setIsAppLocked] = useState(false);
+
+  // Multi-Server profiles state
+  const [serverProfiles, setServerProfiles] = useState([]);
+  const [activeProfileId, setActiveProfileId] = useState('');
+  const [showServerSwitcher, setShowServerSwitcher] = useState(false);
+
+  // Comments Modal, Advanced Editor & Quick-Capture state
+  const [commentsMemo, setCommentsMemo] = useState(null);
+  const [advancedEditorMemo, setAdvancedEditorMemo] = useState(null);
+  const [quickCaptureSignal, setQuickCaptureSignal] = useState(null);
+
   // WireGuard VPN quick toggle state (opt-in default false for public release)
   const [wireGuardEnabled, setWireGuardEnabled] = useState(false);
   const [wireGuardTunnelName, setWireGuardTunnelName] = useState(
@@ -122,11 +188,18 @@ function AppContent() {
 
   // Refs for lock-free, always-unlocked sync & timer stability
   const isSyncingRef = useRef(false);
+  const lastMemosFingerprintRef = useRef('');
   const wasOfflineRef = useRef(false);
   const syncedTimeoutRef = useRef(null);
   const credentialsRef = useRef(credentials);
   const usersMapRef = useRef({});
   const appStateRef = useRef(AppState.currentState);
+  const backgroundedAtRef = useRef(0);
+  const appLockSettingsRef = useRef(appLockSettings);
+
+  useEffect(() => {
+    appLockSettingsRef.current = appLockSettings;
+  }, [appLockSettings]);
 
   useEffect(() => {
     credentialsRef.current = credentials;
@@ -143,6 +216,34 @@ function AppContent() {
 
   const handleConsumeIncomingDraft = useCallback(() => {
     setSharedDraft(null);
+  }, []);
+
+  const currentUserKeys = useMemo(
+    () =>
+      [
+        credentials.userProfile?.name,
+        credentials.userProfile?.id,
+        credentials.userProfile?.username,
+      ].filter(Boolean),
+    [
+      credentials.userProfile?.name,
+      credentials.userProfile?.id,
+      credentials.userProfile?.username,
+    ]
+  );
+
+  const handleOpenSettings = useCallback(() => {
+    setActiveTab('settings');
+  }, []);
+
+  const handleConsumeQuickCapture = useCallback(() => {
+    setQuickCaptureSignal(null);
+  }, []);
+
+  const handleOpenAdvancedEditor = useCallback((memo) => {
+    if (memo && !memo.isPendingSync) {
+      setAdvancedEditorMemo(memo);
+    }
   }, []);
 
   const handleQueueOfflineMemo = useCallback(async (queuedItem) => {
@@ -162,6 +263,7 @@ function AppContent() {
     const avatarUrl = creds.userProfile?.avatarUrl || '';
     const displayMemo = offlineItemToDisplayMemo(queuedItem, displayName, avatarUrl);
 
+    lastMemosFingerprintRef.current = '';
     setMemos((prev) => {
       const filtered = prev.filter(
         (m) => m.tempId !== queuedItem.tempId && m.id !== queuedItem.tempId
@@ -246,16 +348,16 @@ function AppContent() {
             ? `${cleanBaseUrl}${apiPrefix}/memos?pageSize=50&parent=${encodeURIComponent(creatorParent)}`
             : `${cleanBaseUrl}${apiPrefix}/memos?pageSize=50`;
 
-        console.log(
-          '[Sync] Rufe Memos ab:',
-          apiPrefix,
-          '| Version:',
-          caps.version || 'unbekannt',
-          '| Token-Länge:',
-          cleanToken.length,
-          '| Parent:',
-          creatorParent || 'none'
-        );
+        if (isManual) {
+          console.log(
+            '[Sync] Rufe Memos ab:',
+            apiPrefix,
+            '| Version:',
+            caps.version || 'unbekannt',
+            '| Parent:',
+            creatorParent || 'none'
+          );
+        }
 
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 10000);
@@ -305,12 +407,9 @@ function AppContent() {
           ? data
           : data.memos || extractMemosFromResponse(data) || [];
 
-        console.log(`[Sync] Vom Server empfangen: ${serverMemos.length} Memos`);
-        serverMemos.forEach((m, idx) => {
-          console.log(
-            `  [${idx}] ID: ${m.name || m.id} | Vis: ${m.visibility} | Text: "${m.content?.substring(0, 20)}..."`
-          );
-        });
+        if (isManual) {
+          console.log(`[Sync] Vom Server empfangen: ${serverMemos.length} Memos`);
+        }
 
         // Profil & Benutzerliste bei Bedarf aktualisieren (Avatar, echter Name)
         let activeProfile = credentialsRef.current.userProfile;
@@ -430,7 +529,12 @@ function AppContent() {
               offlineItemToDisplayMemo(item, pendingDisplayName, pendingAvatarUrl)
             );
 
-          setMemos([...pendingDisplayMemos, ...normalizedMemos]);
+          const nextList = [...pendingDisplayMemos, ...normalizedMemos];
+          const nextFingerprint = computeMemosFingerprint(nextList);
+          if (isManual || nextFingerprint !== lastMemosFingerprintRef.current) {
+            lastMemosFingerprintRef.current = nextFingerprint;
+            setMemos(nextList);
+          }
         }
 
         setError(null);
@@ -489,11 +593,13 @@ function AppContent() {
   useEffect(() => {
     async function init() {
       try {
-        const [stored, syncPrefs, wgPrefs, editorPrefs, initialQueue] = await Promise.all([
+        const [stored, syncPrefs, wgPrefs, editorPrefs, lockPrefs, profileData, initialQueue] = await Promise.all([
           loadCredentials(),
           loadSyncSettings(),
           loadWireGuardSettings(),
           loadEditorSettings(),
+          loadAppLockSettings(),
+          loadServerProfiles(),
           getOfflineQueue(),
         ]);
 
@@ -502,12 +608,19 @@ function AppContent() {
         setWireGuardEnabled(wgPrefs.enabled);
         setWireGuardTunnelName(wgPrefs.tunnelName);
         setEditorSettings(editorPrefs);
+        setAppLockSettings(lockPrefs);
+        appLockSettingsRef.current = lockPrefs;
+        setServerProfiles(profileData.profiles);
+        setActiveProfileId(profileData.activeProfileId);
         setPendingCount(initialQueue.length);
 
         const initialVpn = await getWireGuardStatus();
         setVpnActive(Boolean(initialVpn.vpnActive));
 
         if (stored.serverUrl && stored.accessToken) {
+          if (lockPrefs.enabled) {
+            setIsAppLocked(true);
+          }
           const authResult = await validateAuthentication({
             serverUrl: stored.serverUrl,
             accessToken: stored.accessToken,
@@ -597,17 +710,33 @@ function AppContent() {
     };
   }, [isAuthenticated, autoSyncEnabled, syncIntervalSeconds]);
 
-  // 2b. Sync immediately when app returns to foreground (flushes offline queue promptly)
+  // 2b. Sync immediately when app returns to foreground & enforce biometric App Lock timeout
   useEffect(() => {
     if (!isAuthenticated) return undefined;
 
     const subscription = AppState.addEventListener('change', (nextState) => {
       const prevState = appStateRef.current;
       appStateRef.current = nextState;
+
+      if (nextState === 'background' && prevState === 'active') {
+        backgroundedAtRef.current = Date.now();
+      }
+
       if (
         (prevState === 'background' || prevState === 'inactive') &&
         nextState === 'active'
       ) {
+        const lockPrefs = appLockSettingsRef.current;
+        if (
+          shouldLockOnResume({
+            enabled: lockPrefs?.enabled,
+            timeoutSeconds: lockPrefs?.timeoutSeconds,
+            backgroundedAt: backgroundedAtRef.current,
+          })
+        ) {
+          setIsAppLocked(true);
+        }
+        backgroundedAtRef.current = 0;
         refreshVpnStatus();
         performSyncRef.current({ isManual: false });
       }
@@ -617,6 +746,33 @@ function AppContent() {
       subscription.remove();
     };
   }, [isAuthenticated, refreshVpnStatus]);
+
+  // 2c. Quick-Capture Deep Link Listener (Android launcher shortcuts & Quick Settings tile)
+  useEffect(() => {
+    const handleDeepLink = (url) => {
+      const parsed = parseQuickCaptureUrl(url);
+      if (!parsed) return;
+      setActiveTab('home');
+      setQuickCaptureSignal({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        mode: parsed.mode,
+      });
+    };
+
+    Linking.getInitialURL()
+      .then((initialUrl) => {
+        if (initialUrl) handleDeepLink(initialUrl);
+      })
+      .catch(() => {});
+
+    const sub = Linking.addEventListener('url', ({ url }) => {
+      handleDeepLink(url);
+    });
+
+    return () => {
+      sub?.remove?.();
+    };
+  }, []);
 
   const handleChangeWireGuardEnabled = useCallback(async (enabled) => {
     const saved = await saveWireGuardEnabled(enabled);
@@ -819,9 +975,10 @@ function AppContent() {
   }, [performSync]);
 
   // 3. Create Memo (Direct POST /api/v1/memos with explicit error reporting)
-  const handleCreateMemo = async (contentOrMemo, visibility = 'PRIVATE') => {
+  const handleCreateMemo = useCallback(async (contentOrMemo, visibility = 'PRIVATE') => {
     // If MemoEditor already performed the POST and passed the created server memo object:
     if (contentOrMemo && typeof contentOrMemo === 'object') {
+      lastMemosFingerprintRef.current = '';
       setMemos((prev) => {
         const filtered = prev.filter(
           (m) =>
@@ -907,6 +1064,7 @@ function AppContent() {
         ...(normalized || {}),
       };
 
+      lastMemosFingerprintRef.current = '';
       setMemos((prev) => {
         const filtered = prev.filter(
           (m) =>
@@ -935,10 +1093,10 @@ function AppContent() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [t, triggerJustSynced]);
 
   // 4. Delete Memo (Handles both local offline queue items and remote server memos)
-  const handleDeleteMemo = async (memo) => {
+  const handleDeleteMemo = useCallback(async (memo) => {
     if (memo.isPendingSync || memo.tempId) {
       const queueBefore = await getOfflineQueue();
       const targetItem = queueBefore.find(
@@ -949,6 +1107,7 @@ function AppContent() {
       }
       const updatedQueue = await removeOfflineMemo(memo.tempId || memo.id);
       setPendingCount(updatedQueue.length);
+      lastMemosFingerprintRef.current = '';
       setMemos((prev) =>
         prev.filter((m) => m.id !== memo.id && m.tempId !== memo.tempId)
       );
@@ -961,15 +1120,16 @@ function AppContent() {
         accessToken: credentialsRef.current.accessToken,
         memoName: memo.name || memo.id,
       });
+      lastMemosFingerprintRef.current = '';
       setMemos((prev) => prev.filter((m) => m.id !== memo.id));
     } catch (err) {
       wasOfflineRef.current = true;
       setIsOffline(true);
     }
-  };
+  }, []);
 
   // 5. Archive Memo
-  const handleArchiveMemo = async (memo) => {
+  const handleArchiveMemo = useCallback(async (memo) => {
     if (memo.isPendingSync) return;
     try {
       await archiveMemo({
@@ -977,6 +1137,7 @@ function AppContent() {
         accessToken: credentialsRef.current.accessToken,
         memoName: memo.name || memo.id,
       });
+      lastMemosFingerprintRef.current = '';
       setMemos((prev) =>
         prev.map((m) => (m.id === memo.id ? { ...m, rowStatus: 'ARCHIVED' } : m))
       );
@@ -984,7 +1145,7 @@ function AppContent() {
       wasOfflineRef.current = true;
       setIsOffline(true);
     }
-  };
+  }, []);
 
   // 5b. Update Memo (inline edit save via Dual-API PATCH)
   const handleUpdateMemo = useCallback(
@@ -997,6 +1158,7 @@ function AppContent() {
           memoName: memo.name || memo.id,
           content: nextContent,
         });
+        lastMemosFingerprintRef.current = '';
         setMemos((prev) =>
           prev.map((m) => {
             if ((m.name || m.id) !== (memo.name || memo.id)) return m;
@@ -1015,6 +1177,15 @@ function AppContent() {
                 updated?.attachments && updated.attachments.length > 0
                   ? updated.attachments
                   : m.attachments,
+              pinned: updated?.pinned ?? m.pinned,
+              reactions:
+                Array.isArray(updated?.reactions) && updated.reactions.length > 0
+                  ? updated.reactions
+                  : m.reactions,
+              commentCount:
+                typeof updated?.commentCount === 'number' && updated.commentCount > 0
+                  ? updated.commentCount
+                  : m.commentCount,
             };
           })
         );
@@ -1031,6 +1202,175 @@ function AppContent() {
     [triggerJustSynced]
   );
 
+  // 5c. Pin / Unpin Memo
+  const handleTogglePinMemo = useCallback(async (memo) => {
+    if (!memo || memo.isPendingSync) return;
+    const nextPinned = !memo.pinned;
+    const targetKey = memo.name || memo.id;
+
+    lastMemosFingerprintRef.current = '';
+    setMemos((prev) =>
+      prev.map((m) =>
+        (m.name || m.id) === targetKey ? { ...m, pinned: nextPinned } : m
+      )
+    );
+
+    try {
+      await togglePinMemo({
+        serverUrl: credentialsRef.current.serverUrl,
+        accessToken: credentialsRef.current.accessToken,
+        memoName: targetKey,
+        pinned: nextPinned,
+      });
+    } catch (err) {
+      lastMemosFingerprintRef.current = '';
+      setMemos((prev) =>
+        prev.map((m) =>
+          (m.name || m.id) === targetKey ? { ...m, pinned: !nextPinned } : m
+        )
+      );
+      Alert.alert(t('common.error'), err?.message || 'Could not update pin state.');
+    }
+  }, [t]);
+
+  // 5d. Toggle Emoji Reaction on a Memo
+  const handleToggleReaction = useCallback(async (memo, emoji, existingMyReaction) => {
+    if (!memo || memo.isPendingSync || !emoji) return;
+    const targetKey = memo.name || memo.id;
+    const creds = credentialsRef.current;
+    const myCreator =
+      creds.userProfile?.name ||
+      (creds.userProfile?.id ? `users/${creds.userProfile.id}` : '') ||
+      creds.userProfile?.username ||
+      '';
+
+    try {
+      if (existingMyReaction) {
+        await deleteMemoReaction({
+          serverUrl: creds.serverUrl,
+          accessToken: creds.accessToken,
+          memoName: targetKey,
+          reactionId: existingMyReaction.id,
+          reactionName: existingMyReaction.name,
+        });
+        lastMemosFingerprintRef.current = '';
+        setMemos((prev) =>
+          prev.map((m) => {
+            if ((m.name || m.id) !== targetKey) return m;
+            return {
+              ...m,
+              reactions: (Array.isArray(m.reactions) ? m.reactions : []).filter(
+                (r) =>
+                  r !== existingMyReaction &&
+                  !(r?.id && existingMyReaction.id && String(r.id) === String(existingMyReaction.id)) &&
+                  !(r?.name && existingMyReaction.name && r.name === existingMyReaction.name)
+              ),
+            };
+          })
+        );
+      } else {
+        const created = await upsertMemoReaction({
+          serverUrl: creds.serverUrl,
+          accessToken: creds.accessToken,
+          memoName: targetKey,
+          reactionType: emoji,
+        });
+        const reactionObj = {
+          ...created,
+          creator: created.creator || myCreator,
+          reactionType: created.reactionType || emoji,
+        };
+        lastMemosFingerprintRef.current = '';
+        setMemos((prev) =>
+          prev.map((m) => {
+            if ((m.name || m.id) !== targetKey) return m;
+            return {
+              ...m,
+              reactions: [...(Array.isArray(m.reactions) ? m.reactions : []), reactionObj],
+            };
+          })
+        );
+      }
+    } catch (err) {
+      Alert.alert(t('common.error'), err?.message || 'Could not update reaction.');
+    }
+  }, [t]);
+
+  // 5e. Comments Modal handlers
+  const handleOpenComments = useCallback((memo) => {
+    if (!memo || memo.isPendingSync) return;
+    setCommentsMemo(memo);
+  }, []);
+
+  const handleCommentCreated = useCallback((memo) => {
+    if (!memo) return;
+    const targetKey = memo.name || memo.id;
+    lastMemosFingerprintRef.current = '';
+    setMemos((prev) =>
+      prev.map((m) =>
+        (m.name || m.id) === targetKey
+          ? { ...m, commentCount: Number(m.commentCount || 0) + 1 }
+          : m
+      )
+    );
+  }, []);
+
+  // 5f. App Lock settings handler
+  const handleChangeAppLockSettings = useCallback(async (partial) => {
+    const saved = await saveAppLockSettings(partial);
+    setAppLockSettings(saved);
+    appLockSettingsRef.current = saved;
+    if (!saved.enabled) {
+      setIsAppLocked(false);
+    }
+  }, []);
+
+  // 5g. Multi-Server profile handlers
+  const handleSwitchServerProfile = useCallback(async (profileId) => {
+    const target = await setActiveServerProfile(profileId);
+    if (!target) return;
+    setActiveProfileId(target.id);
+    setShowServerSwitcher(false);
+    usersMapRef.current = {};
+    if (target.userProfile) registerUserInMap(target.userProfile);
+    if (target.wireGuardTunnelName) {
+      setWireGuardTunnelName(target.wireGuardTunnelName);
+    }
+    const nextCreds = {
+      serverUrl: target.serverUrl,
+      accessToken: target.accessToken,
+      username: target.username || target.userProfile?.displayName || 'User',
+      userProfile: target.userProfile || null,
+    };
+    credentialsRef.current = nextCreds;
+    setCredentials(nextCreds);
+    lastMemosFingerprintRef.current = '';
+    setMemos([]);
+    setServerVersion('');
+    setError(null);
+  }, [registerUserInMap]);
+
+  const handleAddServerProfile = useCallback(async (profile) => {
+    const { profiles, savedProfile } = await upsertServerProfile(profile);
+    setServerProfiles(profiles);
+    await handleSwitchServerProfile(savedProfile.id);
+  }, [handleSwitchServerProfile]);
+
+  const handleDeleteServerProfile = useCallback(async (profileId) => {
+    const { profiles, activeProfileId: nextId, activeProfile } =
+      await deleteServerProfile(profileId);
+    setServerProfiles(profiles);
+    setActiveProfileId(nextId);
+    if (!activeProfile) {
+      setMemos([]);
+      setIsAuthenticated(false);
+      return;
+    }
+    if (credentialsRef.current.serverUrl !== activeProfile.serverUrl) {
+      await handleSwitchServerProfile(activeProfile.id);
+    }
+  }, [handleSwitchServerProfile]);
+
   // 6. Onboarding Success Handler
   const handleConnectSuccess = async ({ serverUrl, accessToken, user, serverVersion: detectedVersion }) => {
     const savedUrl = await saveServerUrl(serverUrl);
@@ -1040,6 +1380,18 @@ function AppContent() {
     if (detectedVersion) {
       setServerVersion(detectedVersion);
     }
+
+    const { profiles, savedProfile } = await upsertServerProfile({
+      id: activeProfileId || 'profile-primary',
+      serverUrl: savedUrl,
+      accessToken: savedToken,
+      username: savedUser,
+      userProfile: user,
+      wireGuardTunnelName,
+    });
+    await setActiveServerProfile(savedProfile.id);
+    setServerProfiles(profiles);
+    setActiveProfileId(savedProfile.id);
 
     registerUserInMap(user);
     const nextCreds = {
@@ -1100,6 +1452,7 @@ function AppContent() {
     };
     credentialsRef.current = emptyCreds;
     setCredentials(emptyCreds);
+    lastMemosFingerprintRef.current = '';
     setMemos([]);
     setIsAuthenticated(false);
   };
@@ -1143,6 +1496,8 @@ function AppContent() {
       credentials.username ||
       'User';
     const currentAvatarUrl = credentials.userProfile?.avatarUrl || '';
+    const activeProfile = serverProfiles.find((p) => p.id === activeProfileId);
+    const activeServerLabel = activeProfile?.label || '';
 
     screenContent = (
       <SafeAreaProvider>
@@ -1170,6 +1525,9 @@ function AppContent() {
             vpnTunnelName={wireGuardTunnelName}
             onToggleVpn={handleToggleVpn}
             onLongPressVpn={handleOpenWireGuardApp}
+            activeServerLabel={activeServerLabel}
+            serverProfileCount={serverProfiles.length}
+            onOpenServerSwitcher={() => setShowServerSwitcher(true)}
           />
 
           {/* Tab Screens with flat opacity transition */}
@@ -1195,10 +1553,17 @@ function AppContent() {
                   onDeleteMemo={handleDeleteMemo}
                   onArchiveMemo={handleArchiveMemo}
                   onUpdateMemo={handleUpdateMemo}
-                  onOpenSettings={() => setActiveTab('settings')}
+                  onOpenSettings={handleOpenSettings}
                   editorSettings={editorSettings}
                   selectedTag={homeSelectedTag}
                   onChangeSelectedTag={setHomeSelectedTag}
+                  currentUserKeys={currentUserKeys}
+                  onTogglePin={handleTogglePinMemo}
+                  onToggleReaction={handleToggleReaction}
+                  onOpenComments={handleOpenComments}
+                  onOpenAdvancedEditor={handleOpenAdvancedEditor}
+                  quickCaptureSignal={quickCaptureSignal}
+                  onConsumeQuickCapture={handleConsumeQuickCapture}
                 />
               )}
 
@@ -1215,6 +1580,11 @@ function AppContent() {
                   onArchiveMemo={handleArchiveMemo}
                   onUpdateMemo={handleUpdateMemo}
                   editorSettings={editorSettings}
+                  currentUserKeys={currentUserKeys}
+                  onTogglePin={handleTogglePinMemo}
+                  onToggleReaction={handleToggleReaction}
+                  onOpenComments={handleOpenComments}
+                  onOpenAdvancedEditor={handleOpenAdvancedEditor}
                 />
               )}
 
@@ -1243,6 +1613,11 @@ function AppContent() {
                   onUpdateMemo={handleUpdateMemo}
                   onEditProfile={handleEditProfileFromProfileTab}
                   editorSettings={editorSettings}
+                  currentUserKeys={currentUserKeys}
+                  onTogglePin={handleTogglePinMemo}
+                  onToggleReaction={handleToggleReaction}
+                  onOpenComments={handleOpenComments}
+                  onOpenAdvancedEditor={handleOpenAdvancedEditor}
                 />
               )}
 
@@ -1276,6 +1651,15 @@ function AppContent() {
                   onDeleteTag={handleDeleteTag}
                   initialSubScreen={settingsInitialSubScreen}
                   onConsumeInitialSubScreen={() => setSettingsInitialSubScreen(null)}
+                  appLockSettings={appLockSettings}
+                  onChangeAppLockSettings={handleChangeAppLockSettings}
+                  serverProfiles={serverProfiles}
+                  activeProfileId={activeProfileId}
+                  onSwitchProfile={handleSwitchServerProfile}
+                  onAddProfile={handleAddServerProfile}
+                  onDeleteProfile={handleDeleteServerProfile}
+                  pendingCount={pendingCount}
+                  activeServerLabel={activeServerLabel}
                 />
               )}
             </AnimatedScreenWrapper>
@@ -1286,6 +1670,124 @@ function AppContent() {
             activeTab={activeTab}
             onSelectTab={setActiveTab}
           />
+
+          {/* Comments Bottom Sheet Modal */}
+          <CommentsModal
+            visible={Boolean(commentsMemo)}
+            memo={commentsMemo}
+            serverUrl={credentials.serverUrl}
+            accessToken={credentials.accessToken}
+            username={currentDisplayName}
+            avatarUrl={currentAvatarUrl}
+            onClose={() => setCommentsMemo(null)}
+            onCommentCreated={handleCommentCreated}
+          />
+
+          {/* Advanced 3-Tab Memo Editor Modal */}
+          <AdvancedMemoEditorModal
+            visible={Boolean(advancedEditorMemo)}
+            memo={advancedEditorMemo}
+            onClose={() => setAdvancedEditorMemo(null)}
+            onSave={handleUpdateMemo}
+          />
+
+          {/* Quick Server Switcher Modal */}
+          {showServerSwitcher && (
+            <Modal
+              visible={true}
+              transparent
+              animationType="fade"
+              onRequestClose={() => setShowServerSwitcher(false)}
+            >
+              <TouchableOpacity
+                activeOpacity={1}
+                onPress={() => setShowServerSwitcher(false)}
+                style={{
+                  flex: 1,
+                  backgroundColor: 'rgba(0,0,0,0.62)',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  paddingHorizontal: 24,
+                }}
+              >
+                <View
+                  style={{
+                    width: '100%',
+                    maxWidth: 340,
+                    backgroundColor: colors.popover,
+                    borderColor: colors.inputBorder,
+                    borderWidth: 1,
+                    borderRadius: 20,
+                    padding: 14,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginBottom: 10,
+                      paddingHorizontal: 4,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Server size={15} color={colors.primary} />
+                      <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '700' }}>
+                        {t('servers.switchTitle')}
+                      </Text>
+                    </View>
+                    <TouchableOpacity onPress={() => setShowServerSwitcher(false)}>
+                      <X size={16} color={colors.mutedForeground} />
+                    </TouchableOpacity>
+                  </View>
+
+                  {serverProfiles.map((profile) => {
+                    const isActive = profile.id === activeProfileId;
+                    return (
+                      <TouchableOpacity
+                        key={profile.id}
+                        onPress={() => handleSwitchServerProfile(profile.id)}
+                        activeOpacity={0.75}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          backgroundColor: isActive ? colors.primarySoft : colors.background,
+                          borderColor: isActive ? colors.primaryBorder : colors.border,
+                          borderWidth: 1,
+                          borderRadius: 12,
+                          paddingHorizontal: 12,
+                          paddingVertical: 10,
+                          marginBottom: 8,
+                        }}
+                      >
+                        <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
+                          <Text
+                            numberOfLines={1}
+                            style={{ color: colors.foreground, fontSize: 13, fontWeight: '700' }}
+                          >
+                            {profile.label}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            style={{ color: colors.mutedForeground, fontSize: 11 }}
+                          >
+                            {profile.serverUrl}
+                          </Text>
+                        </View>
+                        {isActive && <Check size={15} color={colors.success} />}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </TouchableOpacity>
+            </Modal>
+          )}
+
+          {/* Biometric App Lock Overlay */}
+          {appLockSettings.enabled && isAppLocked && (
+            <AppLockOverlay onUnlock={() => setIsAppLocked(false)} />
+          )}
         </SafeAreaView>
       </SafeAreaProvider>
     );

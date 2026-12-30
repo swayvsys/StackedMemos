@@ -1,0 +1,6 @@
+- Neuer Erweiterter 3-Tab-Memo-Editor (Ansicht / Editor / Markdown) im Karten-Menü mit verschachtelten Checklisten, einklappbarem Erledigt-Bereich, Zeilen-Editor, Ein-/Ausrücken, Sortieren, Unterpunkten und Markdown-Toolbar inkl. Undo
+- Biometrische App-Sperre (Fingerabdruck, Gesichtserkennung oder Geräte-PIN) mit einstellbarer Verzögerung (Sofort, 1 Min., 5 Min.)
+- Multi-Server-Profile mit 1-Tap-Wechsler direkt im Header und optionalem WireGuard-Tunnel pro Profil
+- Memo-Anpinnen, Emoji-Reaktionen, Kommentar-Modal sowie Android Quick-Capture-Shortcuts & Quick-Settings-Kachel
+- Einstellungen -> System komplett überarbeitet mit Live-Latenz, erkanntem API-Protokoll, Statistik-Grid und Client-/Sicherheitsübersicht
+- Großes Performance-Tuning: Memoization für Karten/Editor/Listen, reduzierte AsyncStorage-Reads, Fingerprint-Check beim Background-Sync, weniger Log-Spam und optimierte FlatList-Virtualisierung

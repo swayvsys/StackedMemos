@@ -63,6 +63,15 @@ export default function SettingsScreen({
   onDeleteTag,
   initialSubScreen = null,
   onConsumeInitialSubScreen,
+  appLockSettings,
+  onChangeAppLockSettings,
+  serverProfiles = [],
+  activeProfileId = '',
+  onSwitchProfile,
+  onAddProfile,
+  onDeleteProfile,
+  pendingCount = 0,
+  activeServerLabel = '',
 }) {
   const { colors } = useTheme();
   const { t } = useI18n();
@@ -104,6 +113,11 @@ export default function SettingsScreen({
           onUpdateProfile={onUpdateProfile}
           onLogout={onLogout}
           onBack={() => setCurrentSubScreen(null)}
+          serverProfiles={serverProfiles}
+          activeProfileId={activeProfileId}
+          onSwitchProfile={onSwitchProfile}
+          onAddProfile={onAddProfile}
+          onDeleteProfile={onDeleteProfile}
         />
       </AnimatedScreenWrapper>
     );
@@ -139,6 +153,8 @@ export default function SettingsScreen({
           onChangeWireGuardEnabled={onChangeWireGuardEnabled}
           onChangeWireGuardTunnelName={onChangeWireGuardTunnelName}
           onOpenWireGuardApp={onOpenWireGuardApp}
+          appLockSettings={appLockSettings}
+          onChangeAppLockSettings={onChangeAppLockSettings}
         />
       </AnimatedScreenWrapper>
     );
@@ -204,6 +220,15 @@ export default function SettingsScreen({
         <AdminSystemScreen
           serverUrl={serverUrl}
           accessToken={accessToken}
+          serverVersion={serverVersion}
+          memos={memos}
+          pendingCount={pendingCount}
+          activeServerLabel={activeServerLabel}
+          autoSyncEnabled={autoSyncEnabled}
+          syncIntervalSeconds={syncIntervalSeconds}
+          appLockSettings={appLockSettings}
+          wireGuardEnabled={wireGuardEnabled}
+          vpnActive={vpnActive}
           onBack={() => setCurrentSubScreen(null)}
         />
       </AnimatedScreenWrapper>

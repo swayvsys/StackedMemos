@@ -21,9 +21,13 @@ import {
   LogOut,
   Server,
   User,
+  Plus,
+  Trash2,
+  Check,
 } from 'lucide-react-native';
 import UserAvatar from '../../components/UserAvatar';
 import { validateAuthentication } from '../../services/api';
+import { deriveProfileLabel } from '../../services/storage';
 import { useTheme } from '../../theme/ThemeContext';
 import { useI18n } from '../../i18n/I18nContext';
 
@@ -35,6 +39,11 @@ export default function AccountSettingsSubScreen({
   onUpdateProfile,
   onLogout,
   onBack,
+  serverProfiles = [],
+  activeProfileId = '',
+  onSwitchProfile,
+  onAddProfile,
+  onDeleteProfile,
 }) {
   const { colors } = useTheme();
   const { t } = useI18n();
@@ -55,6 +64,70 @@ export default function AccountSettingsSubScreen({
   const [profileEmail, setProfileEmail] = useState(userProfile?.email || '');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
+
+  // Add Server Profile form state
+  const [showAddServer, setShowAddServer] = useState(false);
+  const [newLabel, setNewLabel] = useState('');
+  const [newUrl, setNewUrl] = useState('');
+  const [newToken, setNewToken] = useState('');
+  const [newWgTunnel, setNewWgTunnel] = useState('');
+  const [isAddingServer, setIsAddingServer] = useState(false);
+  const [addServerError, setAddServerError] = useState('');
+
+  const handleAddServer = async () => {
+    if (!onAddProfile || isAddingServer) return;
+    const cleanUrl = newUrl.trim();
+    const cleanToken = newToken.trim();
+    if (!cleanUrl || !cleanToken) {
+      setAddServerError(t('account.missingFields'));
+      return;
+    }
+    setIsAddingServer(true);
+    setAddServerError('');
+    try {
+      const res = await validateAuthentication({
+        serverUrl: cleanUrl,
+        accessToken: cleanToken,
+      });
+      if (!res.ok) {
+        setAddServerError(res.error || t('onboarding.connectFailed'));
+        return;
+      }
+      await onAddProfile({
+        label: newLabel.trim() || deriveProfileLabel(cleanUrl),
+        serverUrl: cleanUrl,
+        accessToken: cleanToken,
+        wireGuardTunnelName: newWgTunnel.trim(),
+        username: res.user?.displayName || 'User',
+        userProfile: res.user || null,
+      });
+      setNewLabel('');
+      setNewUrl('');
+      setNewToken('');
+      setNewWgTunnel('');
+      setShowAddServer(false);
+    } catch (e) {
+      setAddServerError(e?.message || t('onboarding.connectFailed'));
+    } finally {
+      setIsAddingServer(false);
+    }
+  };
+
+  const handleConfirmDeleteProfile = (profile) => {
+    if (!onDeleteProfile || !profile) return;
+    Alert.alert(
+      t('servers.deleteTitle'),
+      t('servers.deleteBody', { label: profile.label }),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('common.remove'),
+          style: 'destructive',
+          onPress: () => onDeleteProfile(profile.id),
+        },
+      ]
+    );
+  };
 
   useEffect(() => {
     setServerUrl(initialServerUrl || '');
@@ -443,6 +516,229 @@ export default function AccountSettingsSubScreen({
             )}
           </TouchableOpacity>
         </View>
+
+        {/* Server Profiles Card (Multi-Server Switching) */}
+        {onAddProfile && (
+          <View
+            style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 }}
+            className="rounded-2xl p-4 mb-4 shadow-sm"
+          >
+            <View className="flex-row items-center justify-between mb-1.5">
+              <View style={{ gap: 8 }} className="flex-row items-center">
+                <Server size={15} color={colors.primary} />
+                <Text style={{ color: colors.foreground }} className="text-xs font-bold uppercase tracking-wider">
+                  {t('servers.title')}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowAddServer((prev) => !prev);
+                  setAddServerError('');
+                }}
+                activeOpacity={0.75}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 999,
+                  backgroundColor: colors.primarySoft,
+                  borderColor: colors.primaryBorder,
+                  borderWidth: 1,
+                }}
+              >
+                <Plus size={12} color={colors.primary} />
+                <Text style={{ color: colors.primary, fontSize: 11, fontWeight: '700' }}>
+                  {t('servers.addBtn')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: colors.mutedForeground }} className="text-xs mb-3 leading-5">
+              {t('servers.desc')}
+            </Text>
+
+            {serverProfiles.map((profile) => {
+              const isActive = profile.id === activeProfileId;
+              return (
+                <View
+                  key={profile.id}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    backgroundColor: isActive ? colors.primarySoft : colors.background,
+                    borderColor: isActive ? colors.primaryBorder : colors.border,
+                    borderWidth: 1,
+                    borderRadius: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    marginBottom: 8,
+                  }}
+                >
+                  <TouchableOpacity
+                    onPress={() => !isActive && onSwitchProfile?.(profile.id)}
+                    disabled={isActive}
+                    activeOpacity={0.75}
+                    style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+                  >
+                    <View
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: 4,
+                        backgroundColor: isActive ? colors.success : colors.subtleForeground,
+                      }}
+                    />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{ color: colors.foreground, fontSize: 13, fontWeight: '700' }}
+                      >
+                        {profile.label}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={{ color: colors.mutedForeground, fontSize: 11 }}
+                      >
+                        {profile.serverUrl}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+
+                  {isActive ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 8 }}>
+                      <Check size={14} color={colors.success} />
+                      <Text style={{ color: colors.success, fontSize: 10, fontWeight: '700' }}>
+                        {t('servers.active')}
+                      </Text>
+                    </View>
+                  ) : (
+                    onDeleteProfile && (
+                      <TouchableOpacity
+                        onPress={() => handleConfirmDeleteProfile(profile)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        style={{ marginLeft: 8, padding: 4 }}
+                      >
+                        <Trash2 size={15} color={colors.destructive} />
+                      </TouchableOpacity>
+                    )
+                  )}
+                </View>
+              );
+            })}
+
+            {showAddServer && (
+              <View
+                style={{
+                  backgroundColor: colors.background,
+                  borderColor: colors.border,
+                  borderWidth: 1,
+                  borderRadius: 12,
+                  padding: 12,
+                  marginTop: 4,
+                  gap: 8,
+                }}
+              >
+                <TextInput
+                  value={newLabel}
+                  onChangeText={setNewLabel}
+                  placeholder={`${t('servers.labelField')} (${t('servers.labelPlaceholder')})`}
+                  placeholderTextColor={colors.subtleForeground}
+                  style={{
+                    backgroundColor: colors.card,
+                    borderColor: colors.border,
+                    borderWidth: 1,
+                    borderRadius: 10,
+                    color: colors.foreground,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    fontSize: 12,
+                  }}
+                />
+                <TextInput
+                  value={newUrl}
+                  onChangeText={setNewUrl}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  placeholder={t('onboarding.serverUrlPlaceholder')}
+                  placeholderTextColor={colors.subtleForeground}
+                  style={{
+                    backgroundColor: colors.card,
+                    borderColor: colors.border,
+                    borderWidth: 1,
+                    borderRadius: 10,
+                    color: colors.foreground,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    fontSize: 12,
+                  }}
+                />
+                <TextInput
+                  value={newToken}
+                  onChangeText={setNewToken}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  secureTextEntry
+                  placeholder={t('onboarding.tokenPlaceholder')}
+                  placeholderTextColor={colors.subtleForeground}
+                  style={{
+                    backgroundColor: colors.card,
+                    borderColor: colors.border,
+                    borderWidth: 1,
+                    borderRadius: 10,
+                    color: colors.foreground,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    fontSize: 12,
+                  }}
+                />
+                <TextInput
+                  value={newWgTunnel}
+                  onChangeText={setNewWgTunnel}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholder={t('servers.wgField')}
+                  placeholderTextColor={colors.subtleForeground}
+                  style={{
+                    backgroundColor: colors.card,
+                    borderColor: colors.border,
+                    borderWidth: 1,
+                    borderRadius: 10,
+                    color: colors.foreground,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    fontSize: 12,
+                  }}
+                />
+                {addServerError ? (
+                  <Text style={{ color: colors.destructive, fontSize: 11 }}>{addServerError}</Text>
+                ) : null}
+                <TouchableOpacity
+                  onPress={handleAddServer}
+                  disabled={isAddingServer}
+                  activeOpacity={0.8}
+                  style={{
+                    backgroundColor: colors.primary,
+                    borderRadius: 10,
+                    paddingVertical: 10,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {isAddingServer ? (
+                    <ActivityIndicator size="small" color={colors.primaryForeground} />
+                  ) : (
+                    <Text style={{ color: colors.primaryForeground, fontSize: 12, fontWeight: '700' }}>
+                      {t('servers.testAndAdd')}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        )}
 
         {/* Logout Button */}
         <TouchableOpacity

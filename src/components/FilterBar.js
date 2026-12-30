@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, memo } from 'react';
 import {
   View,
   Text,
@@ -27,7 +27,7 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useTheme } from '../theme/ThemeContext';
 import { useI18n } from '../i18n/I18nContext';
 
-export default function FilterBar({
+function FilterBar({
   searchQuery,
   onChangeSearch,
   selectedDate,
@@ -607,3 +607,5 @@ export default function FilterBar({
     </View>
   );
 }
+
+export default memo(FilterBar);

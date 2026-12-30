@@ -1,0 +1,6 @@
+- Added Advanced 3-Tab Memo Editor (View / Editor / Markdown) from the card menu with nested checklists, collapsible Completed section, row-by-row editing, reorder/indent/outdent, sub-items, and a Markdown formatting toolbar with Undo
+- Added Biometric App Lock (fingerprint, face unlock, or device PIN) with configurable lock delay (immediate, 1 min, 5 min)
+- Added Multi-Server Profiles with 1-tap server switcher in the header and per-profile WireGuard tunnel hints
+- Added Memo Pinning, Emoji Reactions, Threaded Comments modal, and Android Quick-Capture launcher shortcuts & Quick Settings tile
+- Overhauled Settings -> System screen with live latency ping, API protocol detection, local stats grid, and client security overview
+- Major performance tuning: memoized cards/editor/lists, guarded AsyncStorage reads, skipped no-op background sync updates, removed log spam, and tuned FlatList virtualization

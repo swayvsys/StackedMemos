@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, memo } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import {
@@ -8,7 +8,7 @@ import {
 import { extractDisplayHostname } from '../utils/linkParser';
 import { useTheme } from '../theme/ThemeContext';
 
-export default function LinkPreviewCard({
+function LinkPreviewCard({
   url,
   serverUrl = '',
   accessToken = '',
@@ -136,3 +136,5 @@ export default function LinkPreviewCard({
     </TouchableOpacity>
   );
 }
+
+export default memo(LinkPreviewCard);

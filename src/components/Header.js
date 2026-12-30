@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
-import { RefreshCw, CloudOff, Check, Shield, ShieldCheck } from 'lucide-react-native';
+import { RefreshCw, CloudOff, Check, Shield, ShieldCheck, ChevronDown } from 'lucide-react-native';
 import UserAvatar from './UserAvatar';
 import { useTheme } from '../theme/ThemeContext';
 import { useI18n } from '../i18n/I18nContext';
@@ -23,6 +23,9 @@ export default function Header({
   vpnTunnelName = '',
   onToggleVpn,
   onLongPressVpn,
+  activeServerLabel = '',
+  serverProfileCount = 0,
+  onOpenServerSwitcher,
 }) {
   const { colors, isTerminal, monoFont, terminal } = useTheme();
   const { t } = useI18n();
@@ -50,8 +53,11 @@ export default function Header({
         />
       </View>
 
-      {/* Center: Horizontally Centered Username & Status */}
-      <View
+      {/* Center: Horizontally Centered Username & Status (tappable to switch servers when >1 profile) */}
+      <TouchableOpacity
+        disabled={!(serverProfileCount > 1 && onOpenServerSwitcher)}
+        onPress={onOpenServerSwitcher}
+        activeOpacity={0.75}
         style={{ flex: 1, paddingHorizontal: 12 }}
         className="items-center justify-center"
       >
@@ -80,19 +86,25 @@ export default function Header({
             className="w-2 h-2 rounded-full"
           />
         </View>
-        <Text
-          style={{
-            color: colors.mutedForeground,
-            fontFamily: monoFont,
-            fontSize: isTerminal ? 10 : 11,
-          }}
-          className="text-center"
-        >
-          {isTerminal && terminal
-            ? `[${terminal.sysTag}] memos ${versionLabel} // ${statusCode}`
-            : `Memos ${versionLabel}`}
-        </Text>
-      </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+          <Text
+            numberOfLines={1}
+            style={{
+              color: colors.mutedForeground,
+              fontFamily: monoFont,
+              fontSize: isTerminal ? 10 : 11,
+            }}
+            className="text-center"
+          >
+            {isTerminal && terminal
+              ? `[${terminal.sysTag}] ${activeServerLabel || 'memos'} ${versionLabel} // ${statusCode}`
+              : `${activeServerLabel ? `${activeServerLabel} · ` : 'Memos '}${versionLabel}`}
+          </Text>
+          {serverProfileCount > 1 && onOpenServerSwitcher && (
+            <ChevronDown size={11} color={colors.mutedForeground} />
+          )}
+        </View>
+      </TouchableOpacity>
 
       {/* Right: Discreet Offline / Synced Pill + Quick Refresh Button */}
       <View className="flex-row items-center justify-end">

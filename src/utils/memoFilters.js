@@ -218,7 +218,28 @@ export function computeMemoFilterStats(memos = []) {
 }
 
 /**
+ * Sorts memos so offline pending items come first, then pinned memos,
+ * then regular memos (preserving relative order within each bucket).
+ */
+export function sortMemosPinnedFirst(memos = []) {
+  if (!Array.isArray(memos)) return [];
+  const indexed = memos.map((memo, index) => ({ memo, index }));
+  indexed.sort((a, b) => {
+    const rank = (m) => {
+      if (!m) return 3;
+      if (m.isPendingSync) return 0;
+      if (m.pinned) return 1;
+      return 2;
+    };
+    const diff = rank(a.memo) - rank(b.memo);
+    return diff !== 0 ? diff : a.index - b.index;
+  });
+  return indexed.map((entry) => entry.memo);
+}
+
+/**
  * Filters memos reactively based on searchQuery, selectedDate, selectedType, and selectedTag.
+ * Excludes child comments (memos with a non-empty `parent`) and sorts pinned memos first.
  */
 export function filterMemos(
   memos = [],
@@ -231,12 +252,10 @@ export function filterMemos(
 ) {
   const trimmedSearch = searchQuery.trim().toLowerCase();
 
-  if (!trimmedSearch && !selectedDate && !selectedType && !selectedTag) {
-    return memos;
-  }
-
-  return memos.filter((memo) => {
+  const filtered = memos.filter((memo) => {
     if (!memo) return false;
+    if (memo.parent) return false;
+
     const content = memo.content || '';
 
     // 1. Fulltext search
@@ -276,6 +295,8 @@ export function filterMemos(
 
     return true;
   });
+
+  return sortMemosPinnedFirst(filtered);
 }
 
 /**

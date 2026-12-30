@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, memo } from 'react';
 import {
   View,
   Text,
@@ -30,6 +30,10 @@ import {
   RefreshCw,
   ChevronLeft,
   ChevronRight,
+  Pin,
+  SmilePlus,
+  MessageCircle,
+  SquarePen,
 } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { formatRelativeTime } from '../utils/formatDate';
@@ -55,10 +59,14 @@ import {
   parseCheckboxLine,
   toggleCheckboxAtLine,
 } from '../utils/checklistHelper';
+import {
+  QUICK_REACTION_EMOJIS,
+  groupMemoReactions,
+} from '../utils/reactionHelper';
 import { useTheme } from '../theme/ThemeContext';
 import { useI18n } from '../i18n/I18nContext';
 
-export default function MemoCard({
+function MemoCard({
   memo,
   username = 'User',
   avatarUrl = '',
@@ -70,10 +78,16 @@ export default function MemoCard({
   onTagPress,
   linkPreviewsEnabled = true,
   linkTapBehavior = 'open',
+  currentUserKeys = [],
+  onTogglePin,
+  onToggleReaction,
+  onOpenComments,
+  onOpenAdvancedEditor,
 }) {
   const { colors, isTerminal, monoFont, cardRadius, terminal } = useTheme();
   const { t, language } = useI18n();
   const [showMenu, setShowMenu] = useState(false);
+  const [showReactionPicker, setShowReactionPicker] = useState(false);
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState('');
@@ -98,8 +112,9 @@ export default function MemoCard({
   const tileGap = 6;
   const halfTileWidth = Math.max(80, Math.floor((galleryWidth - tileGap) / 2));
 
-  // Sync / Fallback: Token und Server-URL aus Props oder AsyncStorage laden
+  // Sync / Fallback: Token und Server-URL nur aus AsyncStorage laden, falls Props fehlen
   useEffect(() => {
+    if (serverUrl && accessToken) return undefined;
     let isMounted = true;
     (async () => {
       try {
@@ -124,7 +139,7 @@ export default function MemoCard({
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [serverUrl, accessToken]);
 
   // Effektive Server-URL und Access-Token ermitteln (Props -> Memo -> AsyncStorage)
   const cleanServer = (serverUrl || memo.serverUrl || storedServer || '')
@@ -525,7 +540,20 @@ export default function MemoCard({
   };
 
   // Anhänge rendern (Bilder, Videos, Dokumente)
-  const resources = extractMemoResources(memo);
+  const resources = useMemo(() => extractMemoResources(memo), [memo]);
+  const groupedReactions = useMemo(
+    () => groupMemoReactions(memo.reactions, currentUserKeys),
+    [memo.reactions, currentUserKeys]
+  );
+  const imageResources = useMemo(() => {
+    const imgs = [];
+    resources.forEach((res, index) => {
+      if (classifyResourceType(res) === 'image') {
+        imgs.push({ res, index });
+      }
+    });
+    return imgs;
+  }, [resources]);
 
   const renderAttachments = () => {
     if (!resources || resources.length === 0) return null;
@@ -613,13 +641,7 @@ export default function MemoCard({
     };
   };
 
-  // Precompute image resources & full-resolution sources for the gallery lightbox
-  const imageResources = [];
-  resources.forEach((res, index) => {
-    if (classifyResourceType(res) === 'image') {
-      imageResources.push({ res, index });
-    }
-  });
+  // Full-resolution sources for the gallery lightbox
   const gallerySources = imageResources.map(({ res, index }) =>
     buildImageSource(res, index, { thumbnail: false }).effectiveSource
   );
@@ -1009,6 +1031,27 @@ export default function MemoCard({
               </Text>
               <Text style={{ color: colors.subtleForeground }} className="text-xs">•</Text>
               {renderVisibilityIcon()}
+              {memo.pinned && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 3,
+                    backgroundColor: colors.primarySoft,
+                    borderColor: colors.primaryBorder,
+                    borderWidth: 1,
+                    borderRadius: 999,
+                    paddingHorizontal: 6,
+                    paddingVertical: 1,
+                    marginLeft: 2,
+                  }}
+                >
+                  <Pin size={9} color={colors.primary} />
+                  <Text style={{ color: colors.primary, fontSize: 9, fontWeight: '700' }}>
+                    {t('card.pinnedBadge')}
+                  </Text>
+                </View>
+              )}
               {memo.isPendingSync && (
                 <View
                   style={{
@@ -1138,6 +1181,142 @@ export default function MemoCard({
 
       {/* Card Attachments: Bilder, Videos, Dateien */}
       {renderAttachments()}
+
+      {/* Footer: Reactions + Quick Emoji Picker + Comments */}
+      {!memo.isPendingSync && (onToggleReaction || onOpenComments) && (() => {
+        const commentCount = Number(memo.commentCount || 0);
+        return (
+          <View style={{ marginTop: 10 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 6,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, flex: 1 }}>
+                {groupedReactions.map((entry) => (
+                  <TouchableOpacity
+                    key={`${memo.id || memo.name}-rx-${entry.emoji}`}
+                    onPress={() => onToggleReaction?.(memo, entry.emoji, entry.myReaction)}
+                    activeOpacity={0.75}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
+                      paddingHorizontal: 8,
+                      paddingVertical: 3,
+                      borderRadius: 999,
+                      backgroundColor: entry.reactedByMe ? colors.primarySoftStrong : colors.background,
+                      borderColor: entry.reactedByMe ? colors.primary : colors.border,
+                      borderWidth: 1,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12 }}>{entry.emoji}</Text>
+                    <Text
+                      style={{
+                        color: entry.reactedByMe ? colors.primary : colors.mutedForeground,
+                        fontSize: 11,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {entry.count}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+
+                {onToggleReaction && (
+                  <TouchableOpacity
+                    onPress={() => setShowReactionPicker((prev) => !prev)}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    accessibilityLabel={t('card.addReaction')}
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 13,
+                      backgroundColor: showReactionPicker ? colors.primarySoft : colors.background,
+                      borderColor: showReactionPicker ? colors.primaryBorder : colors.border,
+                      borderWidth: 1,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <SmilePlus size={13} color={showReactionPicker ? colors.primary : colors.mutedForeground} />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {onOpenComments && (
+                <TouchableOpacity
+                  onPress={() => onOpenComments(memo)}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  accessibilityLabel={t('card.commentsLabel')}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    borderRadius: 999,
+                    backgroundColor: colors.background,
+                    borderColor: colors.border,
+                    borderWidth: 1,
+                  }}
+                >
+                  <MessageCircle size={12} color={colors.mutedForeground} />
+                  {commentCount > 0 && (
+                    <Text style={{ color: colors.mutedForeground, fontSize: 11, fontWeight: '600' }}>
+                      {commentCount}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {showReactionPicker && onToggleReaction && (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: 6,
+                  marginTop: 8,
+                  padding: 6,
+                  borderRadius: 12,
+                  backgroundColor: colors.background,
+                  borderColor: colors.border,
+                  borderWidth: 1,
+                }}
+              >
+                {QUICK_REACTION_EMOJIS.map((emoji) => {
+                  const existing = groupedReactions.find((g) => g.emoji === emoji);
+                  return (
+                    <TouchableOpacity
+                      key={`pick-${emoji}`}
+                      onPress={() => {
+                        setShowReactionPicker(false);
+                        onToggleReaction(memo, emoji, existing?.myReaction || null);
+                      }}
+                      activeOpacity={0.7}
+                      style={{
+                        width: 34,
+                        height: 32,
+                        borderRadius: 8,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: existing?.reactedByMe ? colors.primarySoftStrong : 'transparent',
+                      }}
+                    >
+                      <Text style={{ fontSize: 17 }}>{emoji}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        );
+      })()}
 
       {/* Fullscreen Image Lightbox Modal with Prev/Next Navigation */}
       {Boolean(activeLightboxSource && activeLightboxSource.uri) && (
@@ -1284,6 +1463,40 @@ export default function MemoCard({
             }}
             className="w-full max-w-xs p-2.5 shadow-2xl"
           >
+            {/* Advanced Editor */}
+            {onOpenAdvancedEditor && !memo.isPendingSync && (
+              <TouchableOpacity
+                onPress={() => {
+                  setShowMenu(false);
+                  onOpenAdvancedEditor(memo);
+                }}
+                style={{ gap: 12 }}
+                className="flex-row items-center p-3 rounded-xl"
+              >
+                <SquarePen size={17} color={colors.primary} />
+                <Text style={{ color: colors.foreground }} className="text-sm font-medium">
+                  {t('card.advancedEditor')}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {/* Pin / Unpin */}
+            {onTogglePin && !memo.isPendingSync && (
+              <TouchableOpacity
+                onPress={() => {
+                  setShowMenu(false);
+                  onTogglePin(memo);
+                }}
+                style={{ gap: 12 }}
+                className="flex-row items-center p-3 rounded-xl"
+              >
+                <Pin size={17} color={memo.pinned ? colors.primary : colors.foreground} />
+                <Text style={{ color: colors.foreground }} className="text-sm font-medium">
+                  {memo.pinned ? t('card.unpin') : t('card.pin')}
+                </Text>
+              </TouchableOpacity>
+            )}
+
             {/* Copy */}
             <TouchableOpacity
               onPress={handleCopy}
@@ -1326,3 +1539,5 @@ export default function MemoCard({
     </View>
   );
 }
+
+export default memo(MemoCard);

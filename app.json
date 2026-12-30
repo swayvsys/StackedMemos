@@ -3,7 +3,7 @@
     "name": "StackedMemos",
     "slug": "stacked-memos",
     "scheme": "stackedmemos",
-    "version": "1.0.4",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -11,7 +11,7 @@
       "supportsTablet": true
     },
     "android": {
-      "versionCode": 5,
+      "versionCode": 6,
       "package": "io.github.swayvsys.stackedmemos",
       "adaptiveIcon": {
         "backgroundColor": "#0f0f0f",
@@ -24,6 +24,7 @@
     "plugins": [
       "./plugins/withCustomNetworkSecurity.js",
       "./plugins/withWireGuardControl.js",
+      "./plugins/withQuickCapture.js",
       "./plugins/withAndroidBuildOptimization.js",
       "./plugins/withAndroidReleaseSigning.js",
       "expo-sharing",
@@ -58,6 +59,12 @@
         {
           "supportsBackgroundPlayback": false,
           "supportsPictureInPicture": false
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow StackedMemos to unlock with biometrics."
         }
       ]
     ]

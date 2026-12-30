@@ -1,10 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   FlatList,
   RefreshControl,
+  Platform,
 } from 'react-native';
 import { Pencil, MoreHorizontal, FileText, Archive } from 'lucide-react-native';
 import MemoCard from '../components/MemoCard';
@@ -26,6 +27,11 @@ export default function ProfileScreen({
   onUpdateMemo,
   onEditProfile,
   editorSettings = {},
+  currentUserKeys = [],
+  onTogglePin,
+  onToggleReaction,
+  onOpenComments,
+  onOpenAdvancedEditor,
 }) {
   const { colors } = useTheme();
   const { t } = useI18n();
@@ -51,6 +57,49 @@ export default function ProfileScreen({
 
   const avatarUrl = userProfile?.avatarUrl || '';
   const nicknameOrHandle = userProfile?.username ? `@${userProfile.username}` : '';
+
+  const keyExtractor = useCallback(
+    (item, index) => String(item.name || item.id || `memo-${item.timestamp || index}`),
+    []
+  );
+
+  const renderItem = useCallback(
+    ({ item }) => (
+      <MemoCard
+        memo={item}
+        username={username}
+        avatarUrl={avatarUrl}
+        serverUrl={serverUrl}
+        accessToken={accessToken}
+        onDelete={onDeleteMemo}
+        onArchive={onArchiveMemo}
+        onUpdate={onUpdateMemo}
+        linkPreviewsEnabled={editorSettings?.linkPreviewsEnabled !== false}
+        linkTapBehavior={editorSettings?.linkTapBehavior || 'open'}
+        currentUserKeys={currentUserKeys}
+        onTogglePin={onTogglePin}
+        onToggleReaction={onToggleReaction}
+        onOpenComments={onOpenComments}
+        onOpenAdvancedEditor={onOpenAdvancedEditor}
+      />
+    ),
+    [
+      username,
+      avatarUrl,
+      serverUrl,
+      accessToken,
+      onDeleteMemo,
+      onArchiveMemo,
+      onUpdateMemo,
+      editorSettings?.linkPreviewsEnabled,
+      editorSettings?.linkTapBehavior,
+      currentUserKeys,
+      onTogglePin,
+      onToggleReaction,
+      onOpenComments,
+      onOpenAdvancedEditor,
+    ]
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }} className="flex-1 px-4 pt-3">
@@ -197,21 +246,13 @@ export default function ProfileScreen({
       <FlatList
         style={{ flex: 1 }}
         data={userMemos}
-        keyExtractor={(item, index) => String(item.name || item.id || `memo-${item.timestamp || index}`)}
-        renderItem={({ item }) => (
-          <MemoCard
-            memo={item}
-            username={username}
-            avatarUrl={avatarUrl}
-            serverUrl={serverUrl}
-            accessToken={accessToken}
-            onDelete={onDeleteMemo}
-            onArchive={onArchiveMemo}
-            onUpdate={onUpdateMemo}
-            linkPreviewsEnabled={editorSettings?.linkPreviewsEnabled !== false}
-            linkTapBehavior={editorSettings?.linkTapBehavior || 'open'}
-          />
-        )}
+        keyExtractor={keyExtractor}
+        initialNumToRender={7}
+        maxToRenderPerBatch={5}
+        windowSize={5}
+        updateCellsBatchingPeriod={50}
+        removeClippedSubviews={Platform.OS === 'android'}
+        renderItem={renderItem}
         contentContainerStyle={{ paddingBottom: 24, flexGrow: 1 }}
         refreshControl={
           <RefreshControl

@@ -95,7 +95,9 @@
 | **14 Built-in Themes** | Instant live switching between 2 clean dark themes and 12 monospace Ops, Cloud, Cyber & Retro-IT themes with custom prompts and sharp pane radii. |
 | **Dual-API Support** | Auto-detects modern Memos `26.x` (`/api/...`) and legacy `v0.24.x` (`/api/v1/...`) servers automatically. |
 | **Offline Outbox & Auto-Sync** | Capture memos and attachments while offline; queued items flush automatically in FIFO order once your server is reachable again. |
-| **Rich Mobile Workflow** | Android Share Sheet target, multi-image grid & lightbox, camera/gallery/file uploads, inline editing, tag renaming/merging, Markdown & JSON export, link preview cards, PAT management, and live admin panels (Members, System, SSO). |
+| **Multi-Server Profiles & App Lock** | Switch between multiple Memos instances (e.g. Homelab & Work) from the header and lock the app with biometrics or device PIN + configurable timeout. |
+| **Advanced 3-Tab Editor** | Open any memo in a full-screen, theme-aware **View / Editor / Markdown** modal with nested checklists, collapsible `Completed (N)`, block reorder/indent, and a Markdown toolbar with Undo. |
+| **Rich Mobile Workflow** | Pin memos, emoji reactions, threaded comments, interactive synced checkboxes, Android Quick-Capture shortcuts & Quick Settings tile, Share Sheet target, multi-image grid & lightbox, inline video player, inline editing, tag renaming/merging, Markdown & JSON export, link preview cards, PAT management, and live admin panels (Members, System diagnostics with ping latency, SSO). |
 | **Bilingual UI (EN / DE)** | English default with instant live switching to German in Onboarding & App Settings. |
 | **Lean & Private FOSS** | ABI-split R8 release APKs (~23–31 MB) with zero trackers, ads, analytics, Firebase, or Google Play Services. |
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, memo } from 'react';
 import {
   View,
   Text,
@@ -9,7 +9,6 @@ import {
   ScrollView,
 } from 'react-native';
 import Animated, {
-  LinearTransition,
   FadeIn,
   FadeOut,
 } from 'react-native-reanimated';
@@ -65,7 +64,7 @@ const VISIBILITY_OPTIONS = [
   { id: 'PUBLIC', labelKey: 'editor.visPublic', Icon: Globe },
 ];
 
-export default function MemoEditor({
+export default memo(function MemoEditor({
   baseUrl: propBaseUrl,
   token: propToken,
   memos = [],
@@ -78,6 +77,8 @@ export default function MemoEditor({
   disabled = false,
   defaultVisibility = 'PRIVATE',
   autoListContinuation = true,
+  quickCaptureSignal = null,
+  onConsumeQuickCapture,
 }) {
   const { themeId, colors, isTerminal, monoFont, cardRadius, terminal } = useTheme();
   const { t } = useI18n();
@@ -100,7 +101,30 @@ export default function MemoEditor({
   const [lastDraftId, setLastDraftId] = useState(null);
   const [shareBanner, setShareBanner] = useState(false);
   const [offlineSavedBanner, setOfflineSavedBanner] = useState(false);
+  const [lastQuickCaptureId, setLastQuickCaptureId] = useState(null);
   const inputRef = useRef(null);
+
+  if (
+    quickCaptureSignal &&
+    quickCaptureSignal.id &&
+    quickCaptureSignal.id !== lastQuickCaptureId
+  ) {
+    setLastQuickCaptureId(quickCaptureSignal.id);
+    if (quickCaptureSignal.mode === 'todo') {
+      setContent((prev) => (prev.trim() ? prev : '- [ ] '));
+    }
+  }
+
+  useEffect(() => {
+    if (!quickCaptureSignal?.id) return undefined;
+    if (typeof onConsumeQuickCapture === 'function') {
+      onConsumeQuickCapture();
+    }
+    const timer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [quickCaptureSignal?.id, onConsumeQuickCapture]);
 
   // Absorb incoming share intent drafts during render (React 19 recommended pattern)
   if (incomingDraft && incomingDraft.id && incomingDraft.id !== lastDraftId) {
@@ -145,6 +169,7 @@ export default function MemoEditor({
   const [storedBaseUrl, setStoredBaseUrl] = useState('');
 
   useEffect(() => {
+    if (propBaseUrl) return undefined;
     let mounted = true;
     async function checkStoredCredentials() {
       try {
@@ -163,7 +188,7 @@ export default function MemoEditor({
     return () => {
       mounted = false;
     };
-  }, [propBaseUrl, propToken]);
+  }, [propBaseUrl]);
 
   const activeVis =
     VISIBILITY_OPTIONS.find((v) => v.id === visibility) || VISIBILITY_OPTIONS[0];
@@ -587,8 +612,7 @@ export default function MemoEditor({
   };
 
   return (
-    <Animated.View
-      layout={LinearTransition.duration(150)}
+    <View
       style={{
         backgroundColor: colors.card,
         borderColor: isTerminal ? colors.border : colors.borderSoft,
@@ -833,8 +857,7 @@ export default function MemoEditor({
       })()}
 
       {/* 2. Mitte – Die Werkzeug-Icons */}
-      <Animated.View
-        layout={LinearTransition.duration(150)}
+      <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
@@ -906,14 +929,13 @@ export default function MemoEditor({
         >
           <LinkIcon size={18} color={colors.mutedForeground} />
         </TouchableOpacity>
-      </Animated.View>
+      </View>
 
       {/* Inline Visibility Selector (Kein Modal / Kein Popup) */}
       {showVisibilityMenu && (
         <Animated.View
           entering={FadeIn.duration(150)}
           exiting={FadeOut.duration(80)}
-          layout={LinearTransition.duration(150)}
           style={{
             backgroundColor: colors.popover,
             borderColor: colors.inputBorder,
@@ -961,8 +983,7 @@ export default function MemoEditor({
       )}
 
       {/* 3. Unten – Aktions-Leiste */}
-      <Animated.View
-        layout={LinearTransition.duration(150)}
+      <View
         style={{
           flexDirection: 'row',
           justifyContent: 'space-between',
@@ -1046,7 +1067,7 @@ export default function MemoEditor({
             </>
           )}
         </TouchableOpacity>
-      </Animated.View>
+      </View>
 
       {/* Memo Link / Embed Modal */}
       <MemoLinkModal
@@ -1058,6 +1079,6 @@ export default function MemoEditor({
         memos={memos}
         onSelectMemo={(snippet) => insertSnippet(snippet)}
       />
-    </Animated.View>
+    </View>
   );
-}
+});

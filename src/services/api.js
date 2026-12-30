@@ -666,6 +666,20 @@ export function normalizeMemo(memo, index = 0, serverUrl = '') {
     };
   });
 
+  const commentCountFromMeta =
+    typeof memo.commentCount === 'number'
+      ? memo.commentCount
+      : typeof memo.comment_count === 'number'
+      ? memo.comment_count
+      : null;
+  const rawRelations = Array.isArray(memo.relations) ? memo.relations : [];
+  const derivedCommentCount = rawRelations.filter(
+    (r) =>
+      r &&
+      (r.type === 'COMMENT' || r.type === 2) &&
+      (r.relatedMemo?.name === memoName || r.related_memo?.name === memoName)
+  ).length;
+
   return {
     id: numericOrShortId,
     name: memoName,
@@ -675,6 +689,12 @@ export function normalizeMemo(memo, index = 0, serverUrl = '') {
     visibility: (memo.visibility || 'PRIVATE').toUpperCase(),
     rowStatus: normalizedState,
     state: normalizedState,
+    pinned: Boolean(memo.pinned),
+    parent: typeof memo.parent === 'string' ? memo.parent : '',
+    reactions: Array.isArray(memo.reactions) ? memo.reactions : [],
+    relations: rawRelations,
+    commentCount:
+      commentCountFromMeta !== null ? commentCountFromMeta : derivedCommentCount,
     creator: memo.creator || memo.creatorId || '',
     creatorName: memo.creatorName || '',
     creatorAvatarUrl: resolveAvatarUrl(memo.creatorAvatarUrl || memo.avatarUrl, serverUrl),
@@ -1383,4 +1403,320 @@ export async function deletePersonalAccessToken({
   }
 
   throw new Error(`Token konnte nicht gelöscht werden (HTTP ${lastStatus || 404}).`);
+}
+
+/* =====================================================================
+ * PINNING, REACTIONS & COMMENTS (Dual-API: Memos 26.x & v0.24.x)
+ * ===================================================================== */
+
+/**
+ * Pins or unpins a memo via Dual-API PATCH (`updateMask=pinned`).
+ */
+export async function togglePinMemo({
+  serverUrl,
+  accessToken,
+  memoName,
+  pinned,
+  fetchImpl,
+}) {
+  const baseUrl = normalizeServerUrl(serverUrl);
+  if (!baseUrl) throw new Error('Server-URL fehlt.');
+  if (!memoName) throw new Error('Memo-ID fehlt.');
+
+  let cleanToken = sanitizeToken(accessToken || '');
+  if (!cleanToken) cleanToken = sanitizeToken((await getAccessToken()) || '');
+  if (!cleanToken) throw new Error('Authentifizierung fehlt.');
+
+  const caps = await detectApiCapabilities(baseUrl, { fetchImpl });
+  const formattedName = String(memoName).startsWith('memos/')
+    ? String(memoName)
+    : `memos/${memoName}`;
+  const targetPinned = Boolean(pinned);
+  const endpoint = `${baseUrl}${caps.apiPrefix}/${formattedName}?updateMask=pinned`;
+  const doFetch = fetchImpl || fetchWithTimeout;
+
+  const response = await doFetch(endpoint, {
+    method: 'PATCH',
+    headers: createPostHeaders(cleanToken),
+    body: JSON.stringify({ name: formattedName, pinned: targetPinned }),
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Zugriffstoken ungültig oder abgelaufen.');
+  }
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(
+      `Pin update failed (HTTP ${response.status})${errText ? `: ${errText.slice(0, 80)}` : ''}`
+    );
+  }
+
+  const json = await response.json();
+  const raw = json?.memo || json?.data?.memo || json?.data || json;
+  const normalized = normalizeMemo(raw, 0, baseUrl);
+  return {
+    ...(normalized || {}),
+    pinned: targetPinned,
+  };
+}
+
+/**
+ * Adds or updates an emoji reaction on a memo.
+ */
+export async function upsertMemoReaction({
+  serverUrl,
+  accessToken,
+  memoName,
+  reactionType,
+  fetchImpl,
+}) {
+  const baseUrl = normalizeServerUrl(serverUrl);
+  if (!baseUrl) throw new Error('Server-URL fehlt.');
+  if (!memoName) throw new Error('Memo-ID fehlt.');
+  if (!reactionType) throw new Error('Reaction emoji fehlt.');
+
+  let cleanToken = sanitizeToken(accessToken || '');
+  if (!cleanToken) cleanToken = sanitizeToken((await getAccessToken()) || '');
+  if (!cleanToken) throw new Error('Authentifizierung fehlt.');
+
+  const caps = await detectApiCapabilities(baseUrl, { fetchImpl });
+  const formattedName = String(memoName).startsWith('memos/')
+    ? String(memoName)
+    : `memos/${memoName}`;
+  const doFetch = fetchImpl || fetchWithTimeout;
+  const headers = createPostHeaders(cleanToken);
+
+  const prefixes =
+    caps.apiPrefix === '/api' ? ['/api', '/api/v1'] : ['/api/v1', '/api'];
+
+  let lastStatus = 0;
+  for (const prefix of prefixes) {
+    const endpoint = `${baseUrl}${prefix}/${formattedName}/reactions`;
+    const response = await doFetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        reaction: {
+          contentId: formattedName,
+          reactionType: String(reactionType),
+        },
+      }),
+    });
+    lastStatus = response.status;
+    if (response.status === 401 || response.status === 403) {
+      throw new Error('Zugriffstoken ungültig oder abgelaufen.');
+    }
+    if (response.ok) {
+      const json = await response.json();
+      const raw = json?.reaction || json?.data?.reaction || json?.data || json;
+      return {
+        id: raw?.id ?? raw?.name ?? `react-${Date.now()}`,
+        name: raw?.name || '',
+        creator: raw?.creator || raw?.creatorId || '',
+        contentId: raw?.contentId || raw?.content_id || formattedName,
+        reactionType: raw?.reactionType || raw?.reaction_type || String(reactionType),
+      };
+    }
+    if (response.status !== 404 && response.status !== 501) {
+      const errText = await response.text().catch(() => '');
+      throw new Error(
+        `Reaction failed (HTTP ${response.status})${errText ? `: ${errText.slice(0, 80)}` : ''}`
+      );
+    }
+  }
+
+  throw new Error(`Reaction endpoint unavailable (HTTP ${lastStatus || 404}).`);
+}
+
+/**
+ * Deletes an emoji reaction from a memo.
+ */
+export async function deleteMemoReaction({
+  serverUrl,
+  accessToken,
+  memoName,
+  reactionId,
+  reactionName,
+  fetchImpl,
+}) {
+  const baseUrl = normalizeServerUrl(serverUrl);
+  if (!baseUrl) throw new Error('Server-URL fehlt.');
+  if (!reactionId && !reactionName) throw new Error('Reaction-ID fehlt.');
+
+  let cleanToken = sanitizeToken(accessToken || '');
+  if (!cleanToken) cleanToken = sanitizeToken((await getAccessToken()) || '');
+  if (!cleanToken) throw new Error('Authentifizierung fehlt.');
+
+  const caps = await detectApiCapabilities(baseUrl, { fetchImpl });
+  const formattedMemo = memoName
+    ? String(memoName).startsWith('memos/')
+      ? String(memoName)
+      : `memos/${memoName}`
+    : '';
+  const cleanName = String(reactionName || '').trim().replace(/^\/+/, '');
+  const cleanId = String(reactionId || '').trim().split('/').pop();
+  const doFetch = fetchImpl || fetchWithTimeout;
+  const headers = createGetHeaders(cleanToken);
+
+  const candidates = [];
+  if (cleanName && (cleanName.startsWith('memos/') || cleanName.startsWith('reactions/'))) {
+    candidates.push(`${baseUrl}${caps.apiPrefix}/${cleanName}`);
+  }
+  if (formattedMemo && cleanId) {
+    candidates.push(`${baseUrl}${caps.apiPrefix}/${formattedMemo}/reactions/${encodeURIComponent(cleanId)}`);
+  }
+  if (cleanId) {
+    candidates.push(`${baseUrl}/api/v1/reactions/${encodeURIComponent(cleanId)}`);
+    candidates.push(`${baseUrl}/api/reactions/${encodeURIComponent(cleanId)}`);
+  }
+
+  let lastStatus = 0;
+  for (const endpoint of candidates) {
+    const response = await doFetch(endpoint, { method: 'DELETE', headers });
+    lastStatus = response.status;
+    if (response.status === 401 || response.status === 403) {
+      throw new Error('Zugriffstoken ungültig oder abgelaufen.');
+    }
+    if (response.ok) return true;
+    if (response.status !== 404 && response.status !== 501) {
+      const errText = await response.text().catch(() => '');
+      throw new Error(
+        `Delete reaction failed (HTTP ${response.status})${errText ? `: ${errText.slice(0, 80)}` : ''}`
+      );
+    }
+  }
+
+  throw new Error(`Delete reaction endpoint unavailable (HTTP ${lastStatus || 404}).`);
+}
+
+/**
+ * Fetches comments for a memo across legacy (`/comments`) and modern (`?filter=parent == "..."`) Memos APIs.
+ */
+export async function fetchMemoComments({
+  serverUrl,
+  accessToken,
+  memoName,
+  fetchImpl,
+}) {
+  const baseUrl = normalizeServerUrl(serverUrl);
+  if (!baseUrl) throw new Error('Server-URL fehlt.');
+  if (!memoName) throw new Error('Memo-ID fehlt.');
+
+  let cleanToken = sanitizeToken(accessToken || '');
+  if (!cleanToken) cleanToken = sanitizeToken((await getAccessToken()) || '');
+  if (!cleanToken) throw new Error('Authentifizierung fehlt.');
+
+  const caps = await detectApiCapabilities(baseUrl, { fetchImpl });
+  const formattedName = String(memoName).startsWith('memos/')
+    ? String(memoName)
+    : `memos/${memoName}`;
+  const doFetch = fetchImpl || fetchWithTimeout;
+  const headers = createGetHeaders(cleanToken);
+
+  const filterExpr = `parent == "${formattedName}"`;
+  const endpoints = [
+    `${baseUrl}${caps.apiPrefix}/${formattedName}/comments`,
+    `${baseUrl}${caps.apiPrefix}/memos?filter=${encodeURIComponent(filterExpr)}`,
+    `${baseUrl}/api/v1/${formattedName}/comments`,
+  ];
+
+  let lastStatus = 0;
+  for (const endpoint of endpoints) {
+    const response = await doFetch(endpoint, { method: 'GET', headers });
+    lastStatus = response.status;
+    if (response.status === 401 || response.status === 403) {
+      throw new Error('Zugriffstoken ungültig oder abgelaufen.');
+    }
+    if (!response.ok) {
+      if (response.status === 404 || response.status === 501) continue;
+      const errText = await response.text().catch(() => '');
+      throw new Error(
+        `Comments load failed (HTTP ${response.status})${errText ? `: ${errText.slice(0, 80)}` : ''}`
+      );
+    }
+    const contentType = response.headers?.get?.('content-type') || '';
+    if (contentType && !contentType.includes('application/json')) continue;
+
+    const json = await response.json();
+    const rawList = extractMemosFromResponse(json);
+    return rawList.map((m, idx) => normalizeMemo(m, idx, baseUrl)).filter(Boolean);
+  }
+
+  throw new Error(`Comments endpoint unavailable (HTTP ${lastStatus || 404}).`);
+}
+
+/**
+ * Creates a comment on a memo across legacy (`POST /comments`) and modern (`POST /memos` with `parent`) Memos APIs.
+ */
+export async function createMemoComment({
+  serverUrl,
+  accessToken,
+  memoName,
+  content,
+  visibility = 'PRIVATE',
+  fetchImpl,
+}) {
+  const baseUrl = normalizeServerUrl(serverUrl);
+  if (!baseUrl) throw new Error('Server-URL fehlt.');
+  if (!memoName) throw new Error('Memo-ID fehlt.');
+  const trimmed = String(content || '').trim();
+  if (!trimmed) throw new Error('Comment cannot be empty.');
+
+  let cleanToken = sanitizeToken(accessToken || '');
+  if (!cleanToken) cleanToken = sanitizeToken((await getAccessToken()) || '');
+  if (!cleanToken) throw new Error('Authentifizierung fehlt.');
+
+  const caps = await detectApiCapabilities(baseUrl, { fetchImpl });
+  const formattedName = String(memoName).startsWith('memos/')
+    ? String(memoName)
+    : `memos/${memoName}`;
+  const doFetch = fetchImpl || fetchWithTimeout;
+  const headers = createPostHeaders(cleanToken);
+  const vis = String(visibility || 'PRIVATE').toUpperCase();
+
+  const attempts = [
+    {
+      endpoint: `${baseUrl}${caps.apiPrefix}/${formattedName}/comments`,
+      body: { content: trimmed, visibility: vis },
+    },
+    {
+      endpoint: `${baseUrl}${caps.apiPrefix}/memos`,
+      body: { parent: formattedName, content: trimmed, visibility: vis },
+    },
+    {
+      endpoint: `${baseUrl}/api/v1/${formattedName}/comments`,
+      body: { content: trimmed, visibility: vis },
+    },
+  ];
+
+  let lastStatus = 0;
+  for (const attempt of attempts) {
+    const response = await doFetch(attempt.endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(attempt.body),
+    });
+    lastStatus = response.status;
+    if (response.status === 401 || response.status === 403) {
+      throw new Error('Zugriffstoken ungültig oder abgelaufen.');
+    }
+    if (response.ok) {
+      const json = await response.json();
+      const raw = json?.memo || json?.data?.memo || json?.data || json;
+      const normalized = normalizeMemo(raw, 0, baseUrl);
+      return {
+        ...(normalized || {}),
+        parent: normalized?.parent || formattedName,
+        content: normalized?.content || trimmed,
+      };
+    }
+    if (response.status !== 404 && response.status !== 501) {
+      const errText = await response.text().catch(() => '');
+      throw new Error(
+        `Comment failed (HTTP ${response.status})${errText ? `: ${errText.slice(0, 80)}` : ''}`
+      );
+    }
+  }
+
+  throw new Error(`Comment endpoint unavailable (HTTP ${lastStatus || 404}).`);
 }
